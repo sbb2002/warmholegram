@@ -14,17 +14,26 @@ uniform float time;   // disk phase: JS speeds it up or slows it down
 uniform float clock;  // wall time for pulses and ripples
 uniform float energy; // 0 idle .. 1 uploading
 uniform float fault;  // 0 ok .. 1 failed
-uniform float roll;   // the whole hole turns in the image plane
 uniform vec3 tint;
 
 float glow(float x, float width) {
   float q = x / width;
   return exp(-q*q);
 }
+// Three uneven knots with broad tails. Sample two coherent orbits instead
+// of winding a continuous phase into subpixel stripes over a long session.
+float knots(float p) {
+  float arm = cos(3.*p + .55*sin(p));
+  return .62 + .15*arm + (1.22 + .42*cos(p))*exp(4.5*(arm-1.));
+}
+float flow(float r, float angle) {
+  float spiral = angle + .33*(r-4.5);
+  float inner = knots(spiral - time*pow(6./4.5,1.5));
+  float outer = knots(spiral - time + 1.1);
+  return mix(inner,outer,smoothstep(4.5,6.,r));
+}
 vec3 plasma(float r, float angle, float los) {
-  float phase = angle - time * 0.95 * pow(3. / max(r,3.),1.5);
-  float streak = sin(4.*phase + r*7.) + .55*sin(7.*phase - r*15.);
-  float filaments = .85 + .10*sin(32.*r + streak) + .18*cos(streak + r*9.);
+  float filaments = flow(r,angle)*(1. + .11*sin(23.*r + 2.*angle - time*2.));
   float shift = sqrt(max(.05, 1. - 1./max(r,1.1)));
   float beta = .48 / sqrt(max(1.,r/3.));
   float doppler = sqrt(1.-beta*beta)/(1.-beta*los);
@@ -36,17 +45,16 @@ vec3 plasma(float r, float angle, float los) {
   return (temperature + .15) * (.44 + .69*beam) * shift*shift * filaments;
 }
 void main() {
-  vec2 p = uv * 8.4;
-  float t = .21 + roll;
-  p = mat2(cos(t),-sin(t),sin(t),cos(t))*p;
+  const float t = .21;
+  vec2 p = mat2(cos(t),-sin(t),sin(t),cos(t))*uv * 8.4;
   // Failure: a soft gravitational-wave ripple shakes spacetime outward.
   p *= 1. + fault*.045*sin(3.2*length(p) - clock*9.)*exp(-.12*length(p));
   float r = length(p);
   float mu = clamp(-p.x/max(r,.01),-1.,1.);
   float angle = atan(p.y,p.x+.0001);
-  // Idle: the horizon breathes slowly.
+  // Only the halo breathes. The shadow and approaching side stay put.
   float breath = sin(clock*1.15);
-  float shadow = 2.598*(1. + .014*breath - .03*energy);
+  const float shadow = 2.598;
   vec3 sky = vec3(.025,.019,.075);
   vec3 halo = mix(mix(tint,vec3(.54,.36,1.),.36),vec3(1.,.42,.52),fault*.75);
   vec3 color = sky + halo * (.28*glow(r-3.5,1.75)+.07*glow(r,6.)) * (1. + .16*breath + .5*energy);
@@ -75,8 +83,10 @@ void main() {
   float warp = p.y + .94 - .011*p.x*p.x;
   float extent = 1.-smoothstep(4.2,8.,abs(p.x));
   color += direct*nearSide*1.45;
-  color += (halo+.32)*extent*(.48*glow(warp,.36)+.16*glow(warp,1.18));
-  color += vec3(1.,.79,.59)*glow(warp,.073)*extent*(1.+.43*mu);
+  float front = asin(clamp(p.x/5.2,-1.,1.)) - 1.570796;
+  float shine = extent*(.36 + .72*flow(4.7,front));
+  color += (halo+.32)*shine*(.48*glow(warp,.36)+.16*glow(warp,1.18));
+  color += vec3(1.,.79,.59)*glow(warp,.073)*shine*(1.+.43*mu);
   color *= 1. - .3*fault;
   color = 1.-exp(-color*1.24);
   float alpha = 1.-smoothstep(.72,1.,length(uv));
@@ -104,9 +114,8 @@ function shaderRenderer(canvas) {
   gl.vertexAttribPointer(vertex,2,gl.FLOAT,false,0,0);
   gl.enableVertexAttribArray(vertex);
   const u = name => gl.getUniformLocation(program,name);
-  const time = u('time'), clock = u('clock'), energy = u('energy'), fault = u('fault'), roll = u('roll'), tint = u('tint');
-  return (phase,color,now,e,f,r) => {
-    gl.uniform1f(roll,r);
+  const time = u('time'), clock = u('clock'), energy = u('energy'), fault = u('fault'), tint = u('tint');
+  return (phase,color,now,e,f) => {
     const n = parseInt(color.slice(1),16);
     gl.uniform3f(tint,(n>>16)/255,((n>>8)&255)/255,(n&255)/255);
     gl.uniform1f(time,phase);
@@ -128,12 +137,12 @@ function canvasRenderer(canvas) {
     c.lineWidth = width;
     c.stroke();
   }
-  return (seconds,color,now,energy,fault,roll) => {
+  return (phase,color,now,energy,fault) => {
     c.setTransform(1,0,0,1,0,0);
     c.clearRect(0,0,canvas.width,canvas.height);
     c.scale(canvas.width/176,canvas.height/176);
     c.translate(88,88);
-    c.rotate(-.21-roll);
+    c.rotate(-.21);
     if (fault > .5) color = '#ff7a8a';
     const g = c.createLinearGradient(-72,0,72,0);
     g.addColorStop(0,'#97efff'); g.addColorStop(.36,color);
@@ -143,22 +152,28 @@ function canvasRenderer(canvas) {
     arc(43,37,Math.PI,2*Math.PI,g,11);
     arc(34,31,0,Math.PI,g,5);
     arc(67,17,Math.PI,2*Math.PI,g,9);
-    arc(27,27,0,Math.PI*2,'#ffdec6',1.5);
+    arc(27,27,0,Math.PI*2,'#ffdec6',1.5+fault*.65*Math.sin(now*21));
     c.fillStyle = '#0d0822';
     c.fill();
     arc(70,13,0,Math.PI,g,8);
     c.shadowBlur = 4;
-    for (let i=0;i<12;i++) {
-      const a = (seconds*.75+i*1.89)%Math.PI;
-      arc(58+i*1.5,11+i*.43,a,Math.min(Math.PI,a+.48),'#fff6dd99',1);
+    // Canvas Y points down, so subtract the orbital phase.
+    for (let i=0;i<6;i++) {
+      const outer = i%2;
+      const a = i*Math.PI/3 - phase*(outer ? 1 : (6/4.5)**1.5);
+      const front = Math.sin(a)>0;
+      c.globalAlpha = Math.min(1,4*Math.abs(Math.sin(a)))*(.74-.24*Math.cos(a));
+      arc(front ? 34 : 43,front ? 31 : 37,a-.19,a+.19,'#fff6dd',2+outer);
+      if (front) arc(56+outer*12,11+outer*3,a-.24,a+.24,'#fff6dd',2.5);
     }
+    c.globalAlpha = 1;
   };
 }
 
 function createLens() {
   // State eases in; the disk phase integrates speed so it never jumps.
   const goals = {idle:[0,0], sending:[1,0], failed:[0,1]};
-  let canvas, draw, host, color, frame, last = -Infinity, mode = 'idle', energy = 0, fault = 0, phase = 0, roll = 0;
+  let canvas, draw, host, color, frame, last = -Infinity, mode = 'idle', energy = 0, fault = 0, phase = 0;
   function surface() {
     const node = document.createElement('canvas');
     node.width = 352;
@@ -172,9 +187,8 @@ function createLens() {
       const dt = Math.min(.1,(now-last)/1000), k = 1-Math.exp(-dt*3.5), [e,f] = goals[mode] || goals.idle;
       energy += (e-energy)*k;
       fault += (f-fault)*k;
-      phase += dt*(1.5 + 2.5*energy - .9*fault);
-      roll += dt*(.21 + .5*energy - .14*fault);
-      draw(phase,color,now/1000,energy,fault,roll);
+      phase += dt*(2*Math.PI/8)*(1 + 1.5*energy - .6*fault);
+      draw(phase,color,now/1000,energy,fault);
       last = now;
     }
     frame = requestAnimationFrame(tick);
