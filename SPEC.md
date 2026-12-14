@@ -169,3 +169,122 @@ invoke('is_configured'): boolean                // 신규. 위젯의 unconfigure
 |---|---|---|---|
 | `summon` | Rust → main | 없음 | exe 재실행 또는 트레이에서 보이기 |
 | `settings-changed` | Rust → 모든 창 | `Settings` | (기존과 같음) 저장 완료. main은 이때 `is_configured`를 다시 확인 |
+
+---
+
+## 9. v3: 캐비넷(색인 탭) — 여러 대화방
+
+이 절은 1~8절보다 우선한다. 목업: https://claude.ai/artifact/HsZcsmSBEHRZ7XQaUyCXj8
+원형 위젯 하나를 **화면 가장자리에 붙은 색인 탭 묶음**으로 바꾼다. 탭 하나가 대화방 하나다.
+봇은 하나(토큰 하나)이고, 같은 봇이 들어가 있는 대화방(개인 대화, 그룹, 채널)을 탭으로 여러 개 둔다.
+받기(화이트홀)는 이번 범위가 아니다 (9.8 참조).
+
+### 9.1 사용 시나리오 — 정상
+
+| # | 상황 | 사용자가 하는 일 | 앱이 하는 일 |
+|---|---|---|---|
+| N1 | 처음 설치 | exe 실행 | 화면 오른쪽 끝 가운데에 `+` 탭 하나만 보이고 설정창이 열린다. 토큰을 넣고, 대화방(Chat ID)을 추가하고 저장하면 Chat ID마다 텔레그램 대화방 이름을 받아 와 탭 이름으로 채운다. 설정창이 닫히고 탭이 생긴다 |
+| N2 | v2에서 업데이트 | 새 exe 실행 | 기존 `bot_token`·`chat_id`를 탭 하나(`내 봇방`, 보라)로 옮긴다. 설정창 없이 바로 쓴다 |
+| N3 | 파일 하나 보내기 | 탐색기에서 파일을 끌어 화면 끝으로 가져간다 | 커서가 닿은 높이의 탭이 펼쳐지며 블랙홀이 열리고 대화방 이름과 `놓으면 바로 보냅니다`를 보여 준다. 놓으면 빨려 들어가고, 탭이 진행률 링으로 접혔다가 `✓ 1개 보냄` 잔광을 보인 뒤 띠로 돌아간다 |
+| N4 | 여러 파일 | 5개를 한 번에 놓는다 | 그 탭 큐에 넣고 순서대로 보내며 `2/5 · 37%`로 표시한다. 전송 중 같은 탭에 또 놓으면 큐 뒤에 붙는다 |
+| N5 | 두 대화방에 동시에 | A 탭에 놓고, 전송 중에 B 탭에 놓는다 | 탭마다 큐가 따로 있어 동시에 진행한다. 다른 탭은 그대로 쓸 수 있다 |
+| N6 | 텍스트·링크 | 브라우저에서 글자를 선택해 끌어 놓는다 | 메시지로 보낸다. 4096자를 넘으면 `text.txt`로 보낸다 |
+| N7 | 캡처 붙여넣기 | 탭을 한 번 클릭하고(창에 포커스) Ctrl+V | 마우스가 올라가 있는 탭(없으면 마지막으로 클릭한 탭)으로 보낸다. 캡처 이미지는 `screenshot-YYYYMMDD-HHmmss.png`로 사진 전송 |
+| N8 | 대화방 확인 | 탭을 더블클릭 | 그 대화방을 연다 (9.5 열기 규칙) |
+| N9 | 탭 확인 | 띠 위에 마우스를 올린다 | 150ms 안에 탭이 이름표 상태로 미끄러져 나온다. 벗어나면 300ms 뒤 접힌다 |
+| N10 | 캐비넷 옮기기 | 탭을 위아래로 끈다 (4px 이상) | 가장자리를 따라 세로로만 움직인다. 놓은 높이를 기억한다. 좌우 변경은 설정창에서 |
+| N11 | 대화방 추가·정리 | 우클릭 → 설정 | 대화방 목록에서 추가·삭제·순서 변경·이름·색을 바꾼다. 최대 8개 |
+| N12 | 잠깐 치우기 | 우클릭 → 숨기기, 또는 트레이 클릭 | 캐비넷을 숨긴다. 트레이 클릭이나 exe 재실행으로 다시 나타나며 짧은 펄스 연출 |
+| N13 | 컴퓨터 켜자마자 | 자동 실행이 켜져 있음 | 로그인 시 바로 가장자리에 떠 있다 |
+
+### 9.2 사용 시나리오 — 오류
+
+| # | 상황 | 앱이 하는 일 |
+|---|---|---|
+| E1 | 설정 전에 파일을 놓음 | `+` 탭이 받아서 `먼저 설정을 마쳐 주세요`를 보이고 설정창을 연다. 보내지 않는다 |
+| E2 | 토큰이 틀림 | 저장 시 텔레그램 확인에서 거절 → 저장하지 않고 토큰 칸 아래에 `봇 토큰이 거부되었습니다…` |
+| E3 | 대화방 하나가 잘못됨 (없는 ID, 봇이 안 들어감) | 저장하지 않고 그 대화방 행에 이유를 표시한다 (`대화방을 찾을 수 없습니다… /start`). 다른 행은 정상 표시 |
+| E4 | 저장할 때 인터넷 끊김 | 저장은 하고 `연결은 확인하지 못했지만 저장했습니다` 경고. 이름이 빈 탭은 `대화방 1`처럼 임시 이름 |
+| E5 | 보내는 중 인터넷 끊김·텔레그램 오류 | 그 항목만 실패. 큐는 계속 진행. 끝나면 탭에 붉은 배지(실패 개수)가 남고, 탭이 6초 동안 이유를 보여 준다. **배지를 클릭하면 재시도**, 성공하면 배지가 사라진다 |
+| E6 | 봇이 그룹에서 내보내짐·차단됨 | 실패로 처리하고 `봇이 대화방에서 내보내졌습니다. 다시 초대하세요` 같은 할 일을 보여 준다 (재시도 배지에 남는다: 다시 초대한 뒤 클릭) |
+| E7 | 폴더·50MB 초과 | 업로드 전에 그 항목만 거절 (`폴더는 보낼 수 없어요`, `50MB 이하의 파일만…`). 다시 보내도 실패하므로 배지에 넣지 않는다 |
+| E8 | 탭 사이 틈에 놓음 | 틈이 없다: 드롭 판정은 탭마다 세로 구간을 나눠 가지므로 커서 높이에 가장 가까운 탭이 받는다 |
+| E9 | 끌다가 그냥 지나감 | 커서가 캐비넷을 벗어나면 300ms 뒤 접힌다. 아무것도 보내지 않는다 |
+| E10 | 모니터 해상도 변경·분리 | 시작할 때와 다시 보이기를 할 때 주 모니터 작업 영역 가장자리에 다시 붙인다. 저장된 높이는 작업 영역 높이 비율로 저장해서 해상도가 바뀌어도 비슷한 자리 |
+| E11 | 최대화 창의 스크롤바와 겹침 | 접힌 띠는 26px만 차지한다. 거슬리면 설정에서 왼쪽으로 옮기거나 높이를 바꾼다 |
+| E12 | 설정 파일이 깨짐 | 기존처럼 `config.broken.json`으로 보존하고 기본값으로 시작(E1 흐름) |
+| E13 | 대화방을 삭제했는데 그 탭에 실패 배지가 남아 있었음 | 탭과 함께 실패 항목도 버린다 |
+| E14 | 대화방 열기 실패 (네트워크) | 그 탭에 6초 동안 이유 표시 |
+
+### 9.3 기능 명세 — 캐비넷 창 (`main`)
+
+| 항목 | 내용 |
+|---|---|
+| 위치 | 주 모니터 작업 영역의 `side`(right/left) 가장자리에 딱 붙는다. 세로 중심 = 작업 영역 높이 × `dock.y`(0~1, 기본 0.5) |
+| 크기 | 프론트엔드가 필요할 때 `invoke('layout', {width, height})`로 요청한다. Rust는 가장자리에 붙인 채(오른쪽이면 오른쪽 끝 고정) 세로 중심을 유지하며 크기와 위치를 바꾼다. 투명한 부분도 클릭을 막으므로 **창은 보이는 탭 크기에 맞춘다**: 접힘 34px 폭, 펼침 340px 폭 |
+| 펼치기 | `mouseenter`·`dragenter`에서 바로 넓히고, 벗어나면 300ms 뒤 좁힌다. 높이는 탭 목록 높이 + 펼친 패널 여유(160px)로 고정해서 펼칠 때 세로 크기는 바뀌지 않게 한다 |
+| 탭 상태 | rest(띠) / peek(이름표, 호버) / drag-over(블랙홀) / sending(진행률 링, `n/m · p%`) / success(체크, 1.2초) / failed(붉은 배지 + 이유 6초, 이후 배지만) / unconfigured(`+` 탭 하나) |
+| 입력 | 드롭 → 커서 높이의 탭으로 전송. 클릭 → 포커스(Ctrl+V 대상 지정). 배지 클릭 → 재시도. 더블클릭 → 대화방 열기. 세로 드래그 → `invoke('move_dock', {y})` (y = 커서 `screenY`, 프레임당 1회로 제한). 우클릭 → `invoke('show_menu', {target})` |
+| 대기 연출 | 애니메이션 없음(CPU 0). 블랙홀 회전은 펼쳐졌을 때만. `settings.rotation_speed`는 블랙홀 회전 속도, `settings.image_opacity`는 접힌 탭의 불투명도 |
+
+### 9.4 기능 명세 — 설정창
+
+- 연결 영역: 토큰 입력, 그 아래 `@bot_username` (조회 중 / 연결됨 / 오류).
+- **대화방 목록**: 행마다 색 점(클릭하면 6색 팔레트 순환), 이름(비우면 저장 시 텔레그램 이름으로 채움), Chat ID, 상태(연결됨 · 그룹/채널/개인 / 오류 이유), 위·아래 이동, 삭제. 아래에 `+ 대화방 추가` (최대 8개).
+- 캐비넷 위치: 오른쪽 / 왼쪽.
+- 기존 슬라이더 2개(이름을 `접힌 탭 불투명도`, `블랙홀 회전 속도`로), 자동 실행 토글.
+- 저장 결과: 성공 → 연결 상태를 0.8초 보여 주고 닫기. 경고 → 경고를 보이고 열어 둔다. 거절 → `SaveError`의 `target`이 있으면 그 행에, 없으면 토큰 칸 아래에 표시.
+- Chat ID 찾는 법 안내 한 줄: `봇에게 /start를 보낸 뒤 @userinfobot 등으로 ID 확인`.
+
+### 9.5 기능 명세 — 백엔드
+
+- 설정 형식 (v3):
+  ```ts
+  type Target   = { id: string; name: string; chat_id: string; color: string };  // id는 프론트엔드가 만드는 고유 문자열
+  type Dock     = { side: 'right' | 'left'; y: number };                           // y: 0~1
+  type Config   = { bot_token: string; targets: Target[]; dock: Dock; autostart: boolean; settings: Settings };
+  ```
+  v2 파일(`chat_id`가 최상위에 있고 `targets`가 비어 있음)을 읽으면 `[{id:'t1', name:'내 봇방', chat_id, color:'#8b7bff'}]`로 옮긴다. 기존 `position`은 버린다.
+- 검증: 토큰 형식, 대화방 1~8개, Chat ID 정수, id 중복 없음, 색은 `#rrggbb`(아니면 기본색), 이름은 공백 제거 후 최대 32자.
+- 연결 확인(`save_config`, `get_connection`): getMe와 대화방마다 getChat을 동시에 호출한다. 대화방 정보(종류, 공개 username)는 캐시해 열기에 쓴다.
+- 대화방 열기 규칙: 개인 대화 → 봇 username, 공개 그룹·채널 → 그 username, 비공개 그룹·채널 → `https://web.telegram.org/k/#<chat_id>`. username이 있으면 Telegram Desktop 설치 시 `tg://resolve?domain=`, 없으면 `https://web.telegram.org/k/#@<name>`.
+- 오류 문구 추가: `kicked` → `봇이 대화방에서 내보내졌습니다. 다시 초대하세요.`, `not enough rights` → `봇에게 이 대화방에 보낼 권한이 없습니다.`
+- `dock.y`는 `move_dock`이 멈추고 600ms 뒤 저장한다 (v2 위치 저장과 같은 방식).
+
+### 9.6 IPC (v3)
+
+```ts
+type ChatStatus = { id: string; title: string; kind: 'private'|'group'|'supergroup'|'channel'; error: string | null };
+type Connection = { bot_username: string; chats: ChatStatus[] };
+type SaveResult = { connection: Connection | null; warning: string | null };
+type SaveError  = { message: string; target: string | null };        // save_config의 reject 값 (target = 문제 있는 Target.id)
+
+invoke('get_config'): Config
+invoke('save_config', { config }): SaveResult         // reject(SaveError). 성공 시 이름이 빈 탭은 채워진 상태로 저장
+invoke('get_connection'): Connection                   // 토큰 오류는 reject(string). 대화방별 오류는 ChatStatus.error
+invoke('is_configured'): boolean                       // 토큰 + 대화방 1개 이상
+invoke('send_text', { target, text }): void
+invoke('send_file', bytes, { headers: { 'x-name', 'x-id', 'x-target' } }): void
+invoke('open_chat', { target }): void
+invoke('show_menu', { target: string | null }): void   // 메뉴: "<이름> 열기"(target이 있을 때) / 설정 / 숨기기 / 종료
+invoke('layout', { width, height }): void              // 9.3
+invoke('move_dock', { y }): void                       // 세로 드래그. y = 커서 screenY (논리 px)
+invoke('open_settings'), invoke('app_ready')           // 그대로
+```
+
+| 이벤트 | 방향 | payload | 의미 |
+|---|---|---|---|
+| `settings-changed` | Rust → 모든 창 | `Config` | **변경**: 전체 Config. main은 탭 목록을 다시 그린다 |
+| `settings-preview` | settings → main | `Settings` | 그대로 |
+| `send-progress` | Rust → main | `{id, sent, total}` | 그대로 |
+| `summon` | Rust → main | 없음 | 그대로 |
+
+### 9.7 담당
+
+- Claude (`src-tauri/`): 설정 v3·이전, 검증, 여러 대화방 전송·열기·메뉴, `layout`·`move_dock` 창 배치, 연결 확인, 오류 문구, 테스트.
+- Codex (`ui/`): 캐비넷 위젯 전체(탭 상태·블랙홀 연출·탭별 큐·드롭 구간 판정·세로 드래그·Ctrl+V 대상), 설정창 대화방 목록 편집 UI.
+
+### 9.8 범위 밖 (다음 단계)
+
+- 받기(화이트홀): 봇방에 들어온 파일을 PC로 내려받기. `getUpdates` 폴링이 필요하고 웹훅을 쓰는 다른 프로그램과 충돌할 수 있어 따로 설계한다.
+- 대화방마다 다른 봇 토큰, 여러 모니터 중 선택.

@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="ko">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -7,8 +7,19 @@
 <script defer src="portal.js"></script>
 <script defer src="main.js"></script>
 <body>
-  <canvas aria-label="놓기 또는 Ctrl+V로 전송, 클릭으로 재시도, 더블클릭으로 대화방 열기, 우클릭으로 메뉴 열기"></canvas>
-  <output aria-live="polite"></output>
-  <span id="badge" aria-label="전송 실패 개수"></span>
+  <main aria-label="대화방"></main>
+  <template id="tab">
+    <section>
+      <div class="panel">
+        <div class="hole"><i></i></div>
+        <div class="copy"><strong></strong><output aria-live="polite"></output></div>
+        <div class="rail">
+          <span class="bar"></span>
+          <span class="symbol"></span>
+          <button class="badge" aria-label="실패한 항목 다시 보내기"></button>
+        </div>
+      </div>
+    </section>
+  </template>
 </body>
 </html>

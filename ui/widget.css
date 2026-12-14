@@ -1,45 +1,95 @@
-html, body {
-  margin: 0;
-  background: transparent;
-  overflow: hidden;
-  user-select: none;
-  cursor: grab;
+﻿* { box-sizing:border-box }
+html,body { margin:0; height:100%; overflow:hidden; background:transparent; user-select:none }
+body {
+  font:13px/18px "Segoe UI","Malgun Gothic",sans-serif; color:#f7f7ff;
+  --opacity:.95; --period:3s; --offset:22px;
 }
-body { width:220px; height:220px }
-body:active { cursor: grabbing }
-body:hover canvas { filter:brightness(1.13) }
-[data-state="unconfigured"] canvas { filter:saturate(.25) }
-#badge {
-  position:absolute; top:40px; left:155px; min-width:14px; padding:0 5px;
-  border-radius:14px; border:2px solid #ffd1dc; background:#c31544;
-  box-shadow:0 2px 12px #5c001aab; color:white; text-align:center;
-  font:700 13px/24px "Segoe UI",sans-serif; pointer-events:none;
+body.left { --offset:-22px }
+main { position:absolute; top:80px; right:0; width:26px }
+.left main { left:0; right:auto }
+section { position:relative; height:var(--step); cursor:grab; touch-action:none }
+section:active { cursor:grabbing }
+.panel {
+  position:absolute; top:50%; right:0; transform:translateY(-50%);
+  display:flex; align-items:center; width:26px; height:calc(100% - 4px);
+  border:1px solid #ffffff21; border-right:0; border-radius:12px 0 0 12px;
+  background:linear-gradient(115deg,#1e1d35,#0b0c1b 85%);
+  box-shadow:0 2px 7px #04041844; opacity:var(--opacity);
 }
-#badge:empty { display:none }
-canvas { display: block; width: 220px; height: 220px }
-output {
-  position: absolute;
-  left: 110px;
-  top: 110px;
-  transform: translate(-50%, -50%);
-  width: max-content;
-  max-width: 158px;
-  padding: 6px 12px;
-  border: 1px solid #acdcff99;
-  border-radius: 16px;
-  background: #090a28e8;
-  color: #f4faff;
-  text-align: center;
-  font: 600 13px/18px "Segoe UI", "Malgun Gothic", sans-serif;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-  pointer-events: none;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 7;
-  overflow: hidden;
+.left .panel {
+  left:0; right:auto; flex-direction:row-reverse;
+  border-radius:0 12px 12px 0; border:1px solid #ffffff21; border-left:0;
 }
-output:empty { display: none }
-[data-state="idle"] output { max-width:184px; font-size:12px; white-space:nowrap }
-[data-state="failed"] output { border-color: #ff818f; background: #320817f2 }
-[data-state="success"] output { border-color: #79ffed }
+.rail { flex:none; width:25px; height:100%; display:grid; place-items:center; position:relative }
+.bar {
+  width:6px; height:calc(100% - 18px); max-height:42px; border-radius:8px;
+  background:var(--color); box-shadow:0 0 9px var(--color),0 0 16px color-mix(in srgb,var(--color) 45%,transparent);
+}
+.symbol,.badge,.hole,.copy { display:none }
+.copy { flex:1; min-width:0; margin:0 14px }
+strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:15px; line-height:22px }
+output { color:#c4c6dd; font-size:12px; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+section.open .panel {
+  width:198px; opacity:1; border-color:color-mix(in srgb,var(--color) 52%,#25233c);
+  background:linear-gradient(115deg,#131326 40%,color-mix(in srgb,var(--color) 15%,#0d0c1a));
+  animation:slide .13s ease-out;
+}
+.open .copy { display:block }
+@keyframes slide { from { translate:var(--offset) 0; opacity:.4 } }
+section.drag .panel {
+  width:330px; height:156px; z-index:5;
+  background:radial-gradient(ellipse at 28% 50%,#48306a88,transparent 65%),#0e0e21;
+  box-shadow:inset 0 0 35px #784fff25,0 0 9px #724ff655;
+}
+.left section.drag .panel { background-position:right center }
+.drag strong { font-size:18px; line-height:28px; margin-bottom:5px }
+.drag output { color:var(--color) }
+.drag .hole {
+  display:grid; place-items:center; position:relative; flex:none; width:114px; height:114px;
+  margin:0 8px; transform:rotate(-24deg); border-radius:50%;
+  background:radial-gradient(#813efda6,transparent 69%);
+}
+.hole i {
+  position:absolute; inset:5px; border-radius:50%;
+  background:conic-gradient(#825bff,#ff68d5 16%,#ff994b 30%,#fff1a5 38%,#fc72bb 43%,#6614b4 55%,#55eaff 75%,#f8dfff 88%,#825bff);
+  box-shadow:0 0 15px #b54bff99,inset 0 0 8px #fff;
+  animation:spin var(--period) linear infinite; animation-play-state:var(--motion);
+}
+.hole i::after {
+  content:""; position:absolute; inset:6px; border-radius:50%;
+  background:repeating-conic-gradient(transparent 0 12deg,#ffffff50 32deg,transparent 47deg);
+  box-shadow:inset 0 0 7px #fff,0 0 5px #fee6ff;
+}
+.hole::before,.hole::after { content:""; position:absolute; border-radius:50% }
+.hole::before {
+  inset:16px; z-index:1; background:radial-gradient(circle at 60% 60%,#000 60%,#170922);
+  box-shadow:0 0 3px 2px white,0 0 10px 4px #ffbdde;
+}
+.hole::after {
+  inset:42px -9px; z-index:2; border-bottom:3px solid #ffdfaa;
+  box-shadow:0 5px 6px -3px #ff79be; transform:rotate(8deg);
+}
+@keyframes spin { to { rotate:1turn } }
+section.sending .bar,section.success .bar,section.plus .bar { display:none }
+.sending .symbol,.success .symbol,.plus .symbol { display:grid; place-items:center; color:var(--color); font:bold 19px "Segoe UI" }
+.sending .symbol {
+  width:20px; height:20px; border-radius:50%;
+  background:conic-gradient(var(--color) var(--progress),#41415b 0);
+  mask:radial-gradient(transparent 47%,black 52%);
+}
+.sending.pending .symbol { animation:spin 1s linear infinite }
+section.sending .panel,section.success .panel,section.failed .panel,section.plus .panel,section.retry .panel { opacity:1 }
+section.success .panel { box-shadow:inset 0 0 17px #59ffc538; border-color:#66edbe }
+.success output,.success .symbol { color:#74ffcb }
+section.failed.open .panel { width:330px; height:auto; min-height:54px; max-height:150px; padding-block:6px; z-index:3 }
+section.failed .panel { border-color:#f46288 }
+.failed output { color:#ffafbf; display:-webkit-box; -webkit-line-clamp:5; -webkit-box-orient:vertical; overflow:hidden }
+.badge:not(:empty) {
+  position:absolute; display:block; border-radius:14px; min-width:22px; height:22px;
+  border:1px solid #ffacbc; color:white; background:#c81947;
+  font:700 12px "Segoe UI"; padding:0 3px; cursor:pointer; box-shadow:0 0 7px #ff406d88;
+}
+.badge:hover { background:#ff335e }
+.sending .badge { top:-2px }
+section.peek .panel { z-index:4 }
+@media (prefers-reduced-motion:reduce) { section.open .panel { animation:none } }
