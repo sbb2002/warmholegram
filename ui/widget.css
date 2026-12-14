@@ -1,95 +1,147 @@
 ﻿* { box-sizing:border-box }
 html,body { margin:0; height:100%; overflow:hidden; background:transparent; user-select:none }
 body {
-  font:13px/18px "Segoe UI","Malgun Gothic",sans-serif; color:#f7f7ff;
-  --opacity:.95; --period:3s; --offset:22px;
+  font:13px/18px "Segoe UI","Malgun Gothic",sans-serif;
+  color:#f7f7ff; --opacity:.95; --period:3s;
 }
-body.left { --offset:-22px }
-main { position:absolute; top:80px; right:0; width:26px }
+main {
+  position:absolute; right:0; width:26px;
+  --spread:calc((var(--drawer) - var(--step)) / 2);
+  --duration:160ms; --ease:cubic-bezier(.2,.7,.3,1);
+}
+main:has(.open) { --duration:220ms }
 .left main { left:0; right:auto }
-section { position:relative; height:var(--step); cursor:grab; touch-action:none }
-section:active { cursor:grabbing }
+/* The active handle keeps its original center. Only its siblings move. */
+section {
+  position:relative; height:var(--step); touch-action:none;
+  transition:transform var(--duration) var(--ease);
+}
+section:has(~ .open) { transform:translateY(calc(-1 * var(--spread))) }
+.open ~ section { transform:translateY(var(--spread)) }
 .panel {
-  position:absolute; top:50%; right:0; transform:translateY(-50%);
-  display:flex; align-items:center; width:26px; height:calc(100% - 4px);
-  border:1px solid #ffffff21; border-right:0; border-radius:12px 0 0 12px;
-  background:linear-gradient(115deg,#1e1d35,#0b0c1b 85%);
-  box-shadow:0 2px 7px #04041844; opacity:var(--opacity);
+  position:absolute; right:0; top:50%; transform:translateY(-50%);
+  width:26px; height:calc(var(--step) - 4px); overflow:hidden;
+  display:flex; align-items:center; border-radius:12px 0 0 12px;
+  background:radial-gradient(ellipse at 54% 38%,#392b68,#191737 45%,#0b0b1b 80%);
+  opacity:var(--opacity);
+  box-shadow:inset 0 0 0 1px #ffffff24,0 2px 6px #04041844;
+  transition-property:width,height,border-radius,opacity,box-shadow;
+  transition-duration:var(--duration);
+  transition-timing-function:var(--ease);
 }
-.left .panel {
-  left:0; right:auto; flex-direction:row-reverse;
-  border-radius:0 12px 12px 0; border:1px solid #ffffff21; border-left:0;
+.left .panel { left:0; right:auto; flex-direction:row-reverse; border-radius:0 12px 12px 0 }
+.rail {
+  width:26px; flex:none; height:100%; display:grid; place-items:center;
+  position:relative; cursor:grab; z-index:1;
 }
-.rail { flex:none; width:25px; height:100%; display:grid; place-items:center; position:relative }
+.rail:active { cursor:grabbing }
 .bar {
-  width:6px; height:calc(100% - 18px); max-height:42px; border-radius:8px;
-  background:var(--color); box-shadow:0 0 9px var(--color),0 0 16px color-mix(in srgb,var(--color) 45%,transparent);
+  width:6px; height:36px; border-radius:8px; background:var(--color);
+  transition:height var(--duration) var(--ease);
+  box-shadow:0 0 8px var(--color),0 0 17px color-mix(in srgb,var(--color) 55%,transparent);
 }
-.symbol,.badge,.hole,.copy { display:none }
-.copy { flex:1; min-width:0; margin:0 14px }
-strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:15px; line-height:22px }
-output { color:#c4c6dd; font-size:12px; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
-section.open .panel {
-  width:198px; opacity:1; border-color:color-mix(in srgb,var(--color) 52%,#25233c);
-  background:linear-gradient(115deg,#131326 40%,color-mix(in srgb,var(--color) 15%,#0d0c1a));
-  animation:slide .13s ease-out;
+.symbol,.badge { display:none }
+.open .panel {
+  width:var(--drawer-width); height:var(--drawer); opacity:1; border-radius:20px 0 0 20px;
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--color) 60%,#222238),
+    inset 0 0 32px #8751ff22,0 5px 16px #05051b66;
 }
-.open .copy { display:block }
-@keyframes slide { from { translate:var(--offset) 0; opacity:.4 } }
-section.drag .panel {
-  width:330px; height:156px; z-index:5;
-  background:radial-gradient(ellipse at 28% 50%,#48306a88,transparent 65%),#0e0e21;
-  box-shadow:inset 0 0 35px #784fff25,0 0 9px #724ff655;
+.left .open .panel { border-radius:0 20px 20px 0 }
+.open .rail { background:linear-gradient(transparent,color-mix(in srgb,var(--color) 14%,transparent),transparent) }
+.open .bar { height:46px }
+.scene {
+  position:relative; display:flex; flex-direction:column; align-items:center;
+  justify-content:center; gap:2px; flex:none; padding:0 8px;
+  width:calc(var(--drawer-width) - 26px); height:var(--drawer);
+  opacity:0; transform:scale(.84); visibility:hidden;
+  transition:opacity 60ms ease-out,transform 80ms ease-out,visibility 0s 80ms;
 }
-.left section.drag .panel { background-position:right center }
-.drag strong { font-size:18px; line-height:28px; margin-bottom:5px }
-.drag output { color:var(--color) }
-.drag .hole {
-  display:grid; place-items:center; position:relative; flex:none; width:114px; height:114px;
-  margin:0 8px; transform:rotate(-24deg); border-radius:50%;
-  background:radial-gradient(#813efda6,transparent 69%);
+.open .scene {
+  opacity:1; transform:scale(1); visibility:visible;
+  transition:opacity 88ms ease-out 132ms,transform 88ms ease-out 132ms;
 }
-.hole i {
-  position:absolute; inset:5px; border-radius:50%;
-  background:conic-gradient(#825bff,#ff68d5 16%,#ff994b 30%,#fff1a5 38%,#fc72bb 43%,#6614b4 55%,#55eaff 75%,#f8dfff 88%,#825bff);
-  box-shadow:0 0 15px #b54bff99,inset 0 0 8px #fff;
-  animation:spin var(--period) linear infinite; animation-play-state:var(--motion);
+.scene::before {
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:
+    radial-gradient(1px 1px at 13% 21%,white,transparent),
+    radial-gradient(1.5px 1.5px at 75% 34%,#c4aaff,transparent),
+    radial-gradient(1px 1px at 39% 71%,#97dfff,transparent),
+    radial-gradient(1px 1px at 92% 87%,white,transparent);
+  background-size:103px 79px,117px 117px,61px 89px,79px 49px;
+  mask-image:linear-gradient(black 55%,transparent 85%);
 }
-.hole i::after {
-  content:""; position:absolute; inset:6px; border-radius:50%;
-  background:repeating-conic-gradient(transparent 0 12deg,#ffffff50 32deg,transparent 47deg);
-  box-shadow:inset 0 0 7px #fff,0 0 5px #fee6ff;
+strong,output { position:relative; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+strong { font-size:16px; line-height:20px; margin-top:5px }
+output { color:#c7c6e2; font-size:12px; line-height:16px; font-variant-numeric:tabular-nums }
+.hole {
+  position:relative; flex:none; width:144px; height:144px; border-radius:50%;
+  background:radial-gradient(#000 42%,#762be478 56%,transparent 71%);
+  box-shadow:0 0 28px #8d4aff55;
 }
-.hole::before,.hole::after { content:""; position:absolute; border-radius:50% }
-.hole::before {
-  inset:16px; z-index:1; background:radial-gradient(circle at 60% 60%,#000 60%,#170922);
-  box-shadow:0 0 3px 2px white,0 0 10px 4px #ffbdde;
+.hole i { position:absolute; border-radius:50% }
+.disk {
+  inset:2px;
+  background:
+    radial-gradient(closest-side,transparent 61%,#fffb 65%,transparent 71%,#ffffff60 76%,transparent 80%,#f7dcff88 87%,transparent 90%),
+    conic-gradient(#824bff,#f966ff 12%,#ff9a66 23%,#fff6c0 32%,#fc72bb 41%,#651cbc 55%,#406dff 67%,#55eaff 76%,#f0cfff 88%,#824bff);
+  box-shadow:0 0 15px #b54bff88,inset 0 0 16px 6px #130d49;
+  animation:spin var(--period) linear infinite;
+  animation-play-state:paused;
 }
-.hole::after {
-  inset:42px -9px; z-index:2; border-bottom:3px solid #ffdfaa;
-  box-shadow:0 5px 6px -3px #ff79be; transform:rotate(8deg);
+.open .disk { animation-play-state:var(--motion,running) }
+.disk::before,.disk::after {
+  content:""; position:absolute; border-radius:50%; inset:7px 3px 4px 10px;
+  border:1px solid #fff8; border-left-color:transparent;
+  box-shadow:inset 0 0 8px #fff6,0 0 6px #ffe6fc99;
 }
-@keyframes spin { to { rotate:1turn } }
-section.sending .bar,section.success .bar,section.plus .bar { display:none }
-.sending .symbol,.success .symbol,.plus .symbol { display:grid; place-items:center; color:var(--color); font:bold 19px "Segoe UI" }
-.sending .symbol {
-  width:20px; height:20px; border-radius:50%;
-  background:conic-gradient(var(--color) var(--progress),#41415b 0);
-  mask:radial-gradient(transparent 47%,black 52%);
+.disk::after { inset:15px 18px 18px 12px; border-bottom:3px solid white; transform:rotate(120deg) }
+@keyframes spin { to { transform:rotate(1turn) } }
+.core {
+  inset:25px; background:radial-gradient(circle at 60% 60%,#000 59%,#140820 79%);
+  box-shadow:0 0 3px 2px #fff,0 0 11px 5px #ffbadb,0 0 21px #ff9e5a;
 }
-.sending.pending .symbol { animation:spin 1s linear infinite }
-section.sending .panel,section.success .panel,section.failed .panel,section.plus .panel,section.retry .panel { opacity:1 }
-section.success .panel { box-shadow:inset 0 0 17px #59ffc538; border-color:#66edbe }
+.orbit {
+  inset:54px -21px; transform:rotate(-20deg); border-bottom:3px solid #fff6ce;
+  box-shadow:0 4px 6px -3px #ff79be,0 7px 14px -5px #ff8530;
+}
+.orbit::after {
+  content:""; position:absolute; inset:-4px -6px; border-radius:50%; border-bottom:1px solid #fac4ffcf;
+}
+.drag .panel { box-shadow:inset 0 0 0 2px var(--color),inset 0 0 38px #9b73ff66 }
+.drag .hole { filter:brightness(1.15) }
+.drag output,.sending output { color:var(--color) }
+.sending .ring,.sending .symbol {
+  background:conic-gradient(var(--color) var(--progress),#ffffff30 0);
+  mask:radial-gradient(closest-side,transparent calc(100% - 5px),black calc(100% - 4px));
+}
+.sending .ring { inset:-6px }
+.sending .symbol { display:block; width:20px; height:20px; border-radius:50% }
+.open.sending.pending .ring,.open.sending.pending .symbol { animation:spin 1s linear infinite }
+.success .symbol,.plus .symbol { display:block; color:var(--color); font:bold 20px "Segoe UI" }
+.sending .bar,.success .bar,.plus .bar { display:none }
+.sending .panel,.success .panel,.failed .panel,.plus .panel,.retry .panel { opacity:1 }
+.success .panel { box-shadow:inset 0 0 20px #59ffc54d,inset 0 0 0 1px #66edbe }
 .success output,.success .symbol { color:#74ffcb }
-section.failed.open .panel { width:330px; height:auto; min-height:54px; max-height:150px; padding-block:6px; z-index:3 }
-section.failed .panel { border-color:#f46288 }
-.failed output { color:#ffafbf; display:-webkit-box; -webkit-line-clamp:5; -webkit-box-orient:vertical; overflow:hidden }
+.success .core::after {
+  content:"✓"; display:grid; place-items:center; height:100%; color:#87ffdd;
+  font:600 48px "Segoe UI"; text-shadow:0 0 20px #59ffc5;
+}
+.failed .panel { box-shadow:inset 0 0 20px #f462883d,inset 0 0 0 1px #f46288 }
+.failed output {
+  color:#ffafbf; white-space:normal; text-align:center; overflow-wrap:anywhere;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+}
 .badge:not(:empty) {
   position:absolute; display:block; border-radius:14px; min-width:22px; height:22px;
-  border:1px solid #ffacbc; color:white; background:#c81947;
-  font:700 12px "Segoe UI"; padding:0 3px; cursor:pointer; box-shadow:0 0 7px #ff406d88;
+  border:1px solid #ffacbc; color:white; background:#c81947; font:700 12px "Segoe UI";
+  padding:0 3px; cursor:pointer; box-shadow:0 0 7px #ff406d88;
 }
 .badge:hover { background:#ff335e }
-.sending .badge { top:-2px }
-section.peek .panel { z-index:4 }
-@media (prefers-reduced-motion:reduce) { section.open .panel { animation:none } }
+.sending .badge { top:0 }
+.open .badge { top:calc(50% - 53px) }
+@media (prefers-reduced-motion:reduce) {
+  section,.bar { transition:none }
+  .panel { transition:opacity 100ms linear }
+  .scene,.open .scene { transform:none; transition:opacity 100ms linear }
+  .open .disk,.open.sending.pending .ring,.open.sending.pending .symbol { animation:none }
+}

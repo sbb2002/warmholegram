@@ -3,14 +3,18 @@
   const invoke = api?.core.invoke || (async () => {});
   const main = document.querySelector('main');
   const template = document.querySelector('#tab');
-  const step = 58;
+  const step = 58, drawer = 210, drawerWidth = 230, margin = 20;
+  const collapsedTop = margin + (drawer-step)/2;
+  main.style.top = collapsedTop + 'px';
   main.style.setProperty('--step', step + 'px');
-  let tabs = [], hover, drop, selected, press, leaveTimer, expanded = false;
+  main.style.setProperty('--drawer', drawer + 'px');
+  main.style.setProperty('--drawer-width', drawerWidth + 'px');
+  let tabs = [], opened, drop, selected, press, leaveTimer;
   let loaded = false, updated = false, lastLayout, side;
   let moveFrame, moveY;
 
   function layout() {
-    const width = expanded ? 340 : 34, height = tabs.length * step + 160;
+    const width = opened ? 340 : 34, height = (tabs.length-1)*step + drawer + 2*margin;
     const key = [side,width,height].join('/');
     if (key === lastLayout) return;
     lastLayout = key;
@@ -28,7 +32,7 @@
 
   function makeTab(target) {
     const node = template.content.firstElementChild.cloneNode(true);
-    const tab = {node, target, title:node.querySelector('strong'), output:node.querySelector('output'),
+    const tab = {node, target, rail:node.querySelector('.rail'), title:node.querySelector('strong'), output:node.querySelector('output'),
       badge:node.querySelector('.badge'), symbol:node.querySelector('.symbol')};
     tab.notify = (state, text) => {
       if (!tabs.includes(tab)) return;
@@ -47,23 +51,22 @@
     const {node, target, outbox, notice} = tab;
     const {active, failed} = outbox;
     const over = drop === tab;
-    const state = over && target.id ? 'drag' : notice?.state || (active ? 'sending' : 'rest');
-    const open = expanded && (hover === tab || state !== 'rest');
+    const state = notice?.state || (active ? 'sending' : 'rest');
     const pending = active?.progress == null;
-    const classes = [state, !target.id && 'plus', open && 'open', hover === tab && 'peek',
+    const classes = [state, !target.id && 'plus', opened === tab && 'open', over && 'drag',
       failed.length && 'retry', pending && 'pending'].filter(Boolean).join(' ');
     if (node.className !== classes) node.className = classes;
     tab.symbol.textContent = !target.id ? '+' : state === 'success' ? '✓' : '';
     tab.badge.textContent = failed.length ? String(failed.length) : '';
-    let text = '';
-    if (state === 'drag') text = '놓으면 바로 보냅니다';
-    else if (notice) text = notice.text;
+    let text = target.id ? '놓으면 바로 보냅니다' : '먼저 설정을 마쳐 주세요';
+    if (notice) text = notice.text;
     else if (active) {
       const percent = pending ? '전송 중…' : Math.floor(active.progress * 100) + '%';
       node.style.setProperty('--progress', pending ? '25%' : percent);
       text = active.index + '/' + (active.index + outbox.queue.length) + ' · ' + percent;
-    } else if (failed.length) text = '배지를 눌러 다시 보내기';
-    tab.output.textContent = text;
+    } else if (failed.length && !over) text = '배지를 눌러 다시 보내기';
+    if (tab.output.textContent !== text) tab.output.textContent = text;
+    tab.output.title = state === 'failed' ? text : '';
   }
   function render() {
     layout();
@@ -87,7 +90,8 @@
       clearTimeout(tab.timer);
     }
     if (!tabs.includes(selected)) selected = null;
-    hover = drop = press = null;
+    if (!tabs.includes(opened)) opened = drop = null;
+    press = null;
     main.replaceChildren(...tabs.map(t => t.node));
     side = config.dock.side;
     document.body.classList.toggle('left', side === 'left');
@@ -103,22 +107,33 @@
     tab.notify('failed', '먼저 설정을 마쳐 주세요');
     command(tab, 'open_settings');
   }
-  function at(y) {
-    return tabs[Math.max(0, Math.min(tabs.length-1, Math.floor((y-80) / step)))];
+  // Use the destination bands throughout the morph so moving siblings
+  // cannot switch the target underneath a stationary cursor.
+  function hit(e, dragging = false) {
+    const edge = side === 'left' ? e.clientX : window.innerWidth - e.clientX;
+    let y = e.clientY - (opened ? margin : collapsedTop);
+    if (opened) {
+      const start = tabs.indexOf(opened)*step;
+      if (y >= start && y < start + drawer) return edge > drawerWidth ? null : opened;
+      if (y >= start + drawer) y -= drawer - step;
+    }
+    if ((opened || !dragging) && (edge > 26 || y < 0 || y >= tabs.length*step)) return null;
+    return tabs[Math.max(0, Math.min(tabs.length-1, Math.floor(y/step)))];
   }
   function enter(tab, dragging = false) {
     clearTimeout(leaveTimer);
-    if (expanded && hover === tab && drop === (dragging ? tab : null)) return;
-    expanded = true;
-    hover = tab;
+    leaveTimer = null;
+    if (opened === tab && drop === (dragging ? tab : null)) return;
+    opened = tab;
     drop = dragging ? tab : null;
     render();
   }
   function leave() {
-    clearTimeout(leaveTimer);
-    hover = drop = null;
+    if (!opened || drop || leaveTimer) return;
     leaveTimer = setTimeout(() => {
-      expanded = false;
+      leaveTimer = null;
+      if (drop) return;
+      opened = null;
       render();
     }, 300);
   }
@@ -160,32 +175,32 @@
   } else apply({...defaults,targets:['내 봇방','디자인','자료실'].map((name,i) =>
     ({id:'t'+i,name,color:['#8b7bff','#5ce1ff','#ffb25c'][i]}))}, true);
 
-  // Only file drops extend the hit bands through the transparent panel margins.
-  function pointerTab(e) {
-    const panel = tabs.find(t => t.node.contains(e.target));
-    if (panel) return panel;
-    if (e.clientY < 80 || e.clientY >= 80 + step * tabs.length) return null;
-    const edge = side === 'left' ? e.clientX : window.innerWidth - e.clientX;
-    return edge > 26 ? null : at(e.clientY);
+  function point(e) {
+    if (press || drop) return;
+    const tab = hit(e);
+    if (tab) enter(tab);
+    else leave();
   }
-  document.documentElement.addEventListener('mouseenter', e => enter(pointerTab(e)));
+  document.documentElement.addEventListener('mouseenter', point);
   document.documentElement.addEventListener('mouseleave', leave);
   window.addEventListener('pointermove', e => {
-    if (press && (press.moved || Math.abs(e.screenY-press.y) >= 4)) {
+    if (press?.handle && (press.moved || Math.abs(e.screenY-press.y) >= 4)) {
       press.moved = true;
       moveY = e.screenY;
       if (moveFrame == null) moveFrame = requestAnimationFrame(() => {
         moveFrame = null;
         command(tabs[0], 'move_dock', {y:moveY});
       });
-    } else if (!press) enter(pointerTab(e));
+    } else point(e);
   });
   window.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !loaded) return;
-    const tab = tabs.find(t => t.node.contains(e.target));
+    const tab = tabs.find(t => t.node.contains(e.target)) || hit(e);
     if (!tab) return;
+    const handle = opened !== tab || tab.rail.contains(e.target);
+    enter(tab);
     tab.node.setPointerCapture(e.pointerId);
-    press = {tab, y:e.screenY, badge:e.target === tab.badge};
+    press = {tab, y:e.screenY, handle, badge:e.target === tab.badge};
   });
   window.addEventListener('pointercancel', () => { press = null; });
   window.addEventListener('blur', () => { press = null; });
@@ -214,20 +229,28 @@
   });
   for (const name of ['dragenter','dragover']) window.addEventListener(name, e => {
     e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-    enter(at(e.clientY), true);
+    const tab = hit(e, true);
+    enter(tab || opened, true);
+    e.dataTransfer.dropEffect = tab ? 'copy' : 'none';
   });
-  window.addEventListener('dragleave', e => { if (!e.relatedTarget) leave(); });
+  function endDrag() {
+    drop = null;
+    if (opened) paint(opened);
+    leave();
+  }
+  window.addEventListener('dragleave', e => { if (!e.relatedTarget) endDrag(); });
+  window.addEventListener('dragend', endDrag);
   window.addEventListener('drop', e => {
     e.preventDefault();
-    const tab = at(e.clientY);
+    const tab = hit(e, true);
+    if (!tab) return endDrag();
     enter(tab);
     if (loaded) receive(tab, e.dataTransfer, false);
   });
   window.addEventListener('paste', e => {
     e.preventDefault();
     if (!loaded) return;
-    const tab = hover || selected || (tabs.length === 1 ? tabs[0] : null);
+    const tab = (!leaveTimer && opened) || selected || (tabs.length === 1 ? tabs[0] : null);
     if (!tab) return;
     receive(tab, e.clipboardData, true);
   });

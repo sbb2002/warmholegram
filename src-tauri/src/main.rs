@@ -23,6 +23,9 @@ const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "Wormhole";
 /// 프론트엔드가 layout을 부르기 전의 첫 크기 (접힌 캐비넷)
 const FIRST_SIZE: (f64, f64) = (34.0, 480.0);
+/// 캐비넷 창의 실제 폭. 폭을 바꾸면 WebView2가 한 박자 늦게 따라와 깜빡이므로 고정하고,
+/// layout이 요청한 폭만큼만 마우스를 받는다 (나머지는 클릭이 뒤 창으로 통과).
+const WINDOW_W: f64 = 340.0;
 
 struct AppState {
     started: Instant,
@@ -32,7 +35,7 @@ struct AppState {
     username: Mutex<Option<String>>,
     /// chat_id → getChat 결과 (대화방 열기용)
     chats: Mutex<HashMap<String, ChatInfo>>,
-    /// 캐비넷 창의 현재 논리 크기 (layout이 정한다)
+    /// 캐비넷의 (마우스를 받는 폭, 창 높이). layout이 정한다
     size: Mutex<(f64, f64)>,
     dock_gen: AtomicU64,
 }
@@ -257,6 +260,34 @@ fn move_dock(app: AppHandle, state: State<AppState>, y: f64) {
     });
 }
 
+/// 커서가 캐비넷의 마우스 영역(도킹한 가장자리에서 layout 폭만큼) 위에 있을 때만 창이 마우스를 받게 한다.
+/// 드래그 중에도 커서 위치는 읽히므로, 파일을 끌고 오면 영역에 닿는 순간 드롭을 받을 수 있게 된다.
+fn watch_cursor(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut ignoring = true;
+        loop {
+            std::thread::sleep(Duration::from_millis(30));
+            let Some(w) = app.get_webview_window("main") else { continue };
+            if !w.is_visible().unwrap_or(false) {
+                continue;
+            }
+            let (Ok(c), Ok(p), Ok(s), Ok(scale)) = (app.cursor_position(), w.outer_position(), w.outer_size(), w.scale_factor()) else {
+                continue;
+            };
+            let state = app.state::<AppState>();
+            let hot = state.size.lock().unwrap().0 * scale;
+            let (left, right) = match state.config().dock.side {
+                Side::Right => (p.x as f64 + s.width as f64 - hot, p.x as f64 + s.width as f64),
+                Side::Left => (p.x as f64, p.x as f64 + hot),
+            };
+            let inside = c.x >= left && c.x < right && c.y >= p.y as f64 && c.y < p.y as f64 + s.height as f64;
+            if inside == ignoring && w.set_ignore_cursor_events(!inside).is_ok() {
+                ignoring = !inside;
+            }
+        }
+    });
+}
+
 /// 주 모니터 작업 영역 (논리 x, y, 폭, 높이).
 fn work_area(app: &AppHandle) -> Option<(f64, f64, f64, f64)> {
     let m = app.primary_monitor().ok().flatten()?;
@@ -282,10 +313,9 @@ fn redock(app: &AppHandle) {
     let (Some(w), Some(area)) = (app.get_webview_window("main"), work_area(app)) else { return };
     let state = app.state::<AppState>();
     let size = *state.size.lock().unwrap();
-    let (x, y) = dock_position(area, &state.config().dock, size);
-    // 오른쪽에 붙을 때 넓어지면 먼저 왼쪽으로 옮겨야 화면 밖으로 삐져나가지 않는다
+    let (x, y) = dock_position(area, &state.config().dock, (WINDOW_W, size.1));
     let _ = w.set_position(LogicalPosition::new(x, y));
-    let _ = w.set_size(LogicalSize::new(size.0, size.1));
+    let _ = w.set_size(LogicalSize::new(WINDOW_W, size.1));
 }
 
 async fn open_chat_impl(app: &AppHandle, target: &str) -> Result<(), String> {
@@ -444,7 +474,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let h = app.handle();
     let mut main = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Wormhole")
-        .inner_size(FIRST_SIZE.0, FIRST_SIZE.1)
+        .inner_size(WINDOW_W, FIRST_SIZE.1)
         .resizable(false)
         .decorations(false)
         .transparent(true)
@@ -454,10 +484,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .focused(false)
         .disable_drag_drop_handler(); // HTML5 DnD로 파일·텍스트를 모두 받는다
     if let Some(area) = work_area(h) {
-        let (x, y) = dock_position(area, &app.state::<AppState>().config().dock, FIRST_SIZE);
+        let (x, y) = dock_position(area, &app.state::<AppState>().config().dock, (WINDOW_W, FIRST_SIZE.1));
         main = main.position(x, y);
     }
-    main.build()?;
+    main.build()?.set_ignore_cursor_events(true)?;
+    watch_cursor(h.clone());
     eprintln!("[wormhole] main window built: {} ms", app.state::<AppState>().started.elapsed().as_millis());
 
     let menu = Menu::with_items(h, &[

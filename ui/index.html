@@ -11,12 +11,18 @@
   <template id="tab">
     <section>
       <div class="panel">
-        <div class="hole"><i></i></div>
-        <div class="copy"><strong></strong><output aria-live="polite"></output></div>
         <div class="rail">
           <span class="bar"></span>
           <span class="symbol"></span>
           <button class="badge" aria-label="실패한 항목 다시 보내기"></button>
+        </div>
+        <div class="scene">
+          <div class="hole" aria-hidden="true">
+            <i class="disk"></i><i class="core"></i><i class="orbit"></i>
+            <i class="ring"></i>
+          </div>
+          <strong></strong>
+          <output aria-live="polite"></output>
         </div>
       </div>
     </section>

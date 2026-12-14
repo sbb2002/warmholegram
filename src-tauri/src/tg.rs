@@ -247,12 +247,17 @@ pub async fn get_chat(client: &Client, token: &str, chat_id: &str) -> Result<Cha
     Ok(ChatInfo { title, kind: c["type"].as_str().unwrap_or("private").to_string(), username })
 }
 
+/// 보내는 메시지 공통 필드. 내가 나에게 보내는 것이므로 텔레그램 알림(소리·팝업)을 띄우지 않는다.
+fn silent(chat_id: &str) -> Form {
+    Form::new().text("chat_id", chat_id.to_string()).text("disable_notification", "true")
+}
+
 pub async fn send_text(client: &Client, token: &str, chat_id: &str, text: String) -> Result<(), String> {
     if text.chars().count() > MAX_TEXT {
         // 메시지 한도를 넘으면 txt 파일로 보낸다
         return send_file(client, token, chat_id, "text.txt", Bytes::from(text), |_, _| {}).await;
     }
-    let form = Form::new().text("chat_id", chat_id.to_string()).text("text", text);
+    let form = silent(chat_id).text("text", text);
     Ok(call(client, token, "sendMessage", Some(form)).await.map(drop)?)
 }
 
@@ -297,7 +302,7 @@ async fn upload(
     });
     let body = Body::wrap_stream(futures_util::stream::iter(chunks));
     let part = Part::stream_with_length(body, total as u64).file_name(name.to_string());
-    let form = Form::new().text("chat_id", chat_id.to_string()).part(field, part);
+    let form = silent(chat_id).part(field, part);
     Ok(call(client, token, method, Some(form)).await.map(drop)?)
 }
 
