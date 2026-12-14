@@ -14,6 +14,7 @@ uniform float time;   // disk phase: JS speeds it up or slows it down
 uniform float clock;  // wall time for pulses and ripples
 uniform float energy; // 0 idle .. 1 uploading
 uniform float fault;  // 0 ok .. 1 failed
+uniform float roll;   // the whole hole turns in the image plane
 uniform vec3 tint;
 
 float glow(float x, float width) {
@@ -35,8 +36,9 @@ vec3 plasma(float r, float angle, float los) {
   return (temperature + .15) * (.44 + .69*beam) * shift*shift * filaments;
 }
 void main() {
-  vec2 p = uv * vec2(9.2,6.9);
-  p = mat2(.978,-.208,.208,.978)*p;
+  vec2 p = uv * 8.4;
+  float t = .21 + roll;
+  p = mat2(cos(t),-sin(t),sin(t),cos(t))*p;
   // Failure: a soft gravitational-wave ripple shakes spacetime outward.
   p *= 1. + fault*.045*sin(3.2*length(p) - clock*9.)*exp(-.12*length(p));
   float r = length(p);
@@ -66,9 +68,6 @@ void main() {
   float arc = glow(lensed,w) + .32*glow(lensed,w*2.1);
   color += plasma(4.7+1.45*lensed,angle,mu)*arc*mix(.55,1.34,above);
   color = mix(vec3(.032,.016,.084)+halo*.034*glow(r-shadow,.6),color,outside);
-  // Uploading: matter spirals inward along log-spiral streaks.
-  float spiral = pow(max(0.,sin(2.*angle + 5.5*log(max(r,.1)) + clock*7.)),6.);
-  color += (halo+.25)*spiral*energy*outside*glow(r-4.6,1.9)*.85;
   float photon = glow(r-shadow,.055)+.28*glow(r-shadow,.22);
   float flicker = 1. + fault*.7*sin(clock*21.)*sin(clock*5.3);
   color += mix(halo,vec3(1.,.90,.76),.7)*photon*(1.2+.46*mu)*(1.+.6*energy)*flicker;
@@ -80,7 +79,7 @@ void main() {
   color += vec3(1.,.79,.59)*glow(warp,.073)*extent*(1.+.43*mu);
   color *= 1. - .3*fault;
   color = 1.-exp(-color*1.24);
-  float alpha = 1.-smoothstep(.74,1.,length(uv));
+  float alpha = 1.-smoothstep(.72,1.,length(uv));
   gl_FragColor = vec4(color,alpha);
 }`;
 
@@ -105,8 +104,9 @@ function shaderRenderer(canvas) {
   gl.vertexAttribPointer(vertex,2,gl.FLOAT,false,0,0);
   gl.enableVertexAttribArray(vertex);
   const u = name => gl.getUniformLocation(program,name);
-  const time = u('time'), clock = u('clock'), energy = u('energy'), fault = u('fault'), tint = u('tint');
-  return (phase,color,now,e,f) => {
+  const time = u('time'), clock = u('clock'), energy = u('energy'), fault = u('fault'), roll = u('roll'), tint = u('tint');
+  return (phase,color,now,e,f,r) => {
+    gl.uniform1f(roll,r);
     const n = parseInt(color.slice(1),16);
     gl.uniform3f(tint,(n>>16)/255,((n>>8)&255)/255,(n&255)/255);
     gl.uniform1f(time,phase);
@@ -121,9 +121,6 @@ function shaderRenderer(canvas) {
 function canvasRenderer(canvas) {
   const c = canvas.getContext('2d');
   if (!c) return () => {};
-  c.scale(canvas.width/192,canvas.height/144);
-  c.translate(96,72);
-  c.rotate(-.21);
   function arc(rx,ry,start,end,color,width) {
     c.beginPath();
     c.ellipse(0,0,rx,ry,0,start,end);
@@ -131,8 +128,12 @@ function canvasRenderer(canvas) {
     c.lineWidth = width;
     c.stroke();
   }
-  return (seconds,color,now,energy,fault) => {
-    c.clearRect(-120,-110,240,220);
+  return (seconds,color,now,energy,fault,roll) => {
+    c.setTransform(1,0,0,1,0,0);
+    c.clearRect(0,0,canvas.width,canvas.height);
+    c.scale(canvas.width/176,canvas.height/176);
+    c.translate(88,88);
+    c.rotate(-.21-roll);
     if (fault > .5) color = '#ff7a8a';
     const g = c.createLinearGradient(-72,0,72,0);
     g.addColorStop(0,'#97efff'); g.addColorStop(.36,color);
@@ -157,11 +158,11 @@ function canvasRenderer(canvas) {
 function createLens() {
   // State eases in; the disk phase integrates speed so it never jumps.
   const goals = {idle:[0,0], sending:[1,0], failed:[0,1]};
-  let canvas, draw, host, color, frame, last = -Infinity, mode = 'idle', energy = 0, fault = 0, phase = 0;
+  let canvas, draw, host, color, frame, last = -Infinity, mode = 'idle', energy = 0, fault = 0, phase = 0, roll = 0;
   function surface() {
     const node = document.createElement('canvas');
-    node.width = 384;
-    node.height = 288;
+    node.width = 352;
+    node.height = 352;
     return node;
   }
   function tick(now) {
@@ -171,8 +172,9 @@ function createLens() {
       const dt = Math.min(.1,(now-last)/1000), k = 1-Math.exp(-dt*3.5), [e,f] = goals[mode] || goals.idle;
       energy += (e-energy)*k;
       fault += (f-fault)*k;
-      phase += dt*(1 + 2.4*energy - .65*fault);
-      draw(phase,color,now/1000,energy,fault);
+      phase += dt*(1.5 + 2.5*energy - .9*fault);
+      roll += dt*(.21 + .5*energy - .14*fault);
+      draw(phase,color,now/1000,energy,fault,roll);
       last = now;
     }
     frame = requestAnimationFrame(tick);

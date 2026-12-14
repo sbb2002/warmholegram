@@ -20,7 +20,17 @@
           <button class="badge" aria-label="실패한 항목 다시 보내기"></button>
         </div>
         <div class="scene">
-          <div class="hole" aria-hidden="true"><i class="ring"></i></div>
+          <div class="hole" aria-hidden="true">
+            <svg class="hud" viewBox="-80 -80 160 160">
+              <path class="ticks" d="M-19.7 -73.4L-20.4 -76.3M-13.2 -74.8L-13.7 -77.8M-6.6 -75.7L-6.9 -78.7M0.0 -76.0L0.0 -79.0M6.6 -75.7L6.9 -78.7M13.2 -74.8L13.7 -77.8M19.7 -73.4L20.4 -76.3M73.4 -19.7L76.3 -20.4M74.8 -13.2L77.8 -13.7M75.7 -6.6L78.7 -6.9M76.0 -0.0L79.0 -0.0M75.7 6.6L78.7 6.9M74.8 13.2L77.8 13.7M73.4 19.7L76.3 20.4M19.7 73.4L20.4 76.3M13.2 74.8L13.7 77.8M6.6 75.7L6.9 78.7M0.0 76.0L0.0 79.0M-6.6 75.7L-6.9 78.7M-13.2 74.8L-13.7 77.8M-19.7 73.4L-20.4 76.3M-73.4 19.7L-76.3 20.4M-74.8 13.2L-77.8 13.7M-75.7 6.6L-78.7 6.9M-76.0 0.0L-79.0 0.0M-75.7 -6.6L-78.7 -6.9M-74.8 -13.2L-77.8 -13.7M-73.4 -19.7L-76.3 -20.4"/>
+              <circle class="inner" r="57"/>
+              <circle class="track" r="64"/>
+              <g class="sweep"><circle class="arc" r="64" pathLength="100"/><g class="head"><circle class="tip" cy="-64" r="2.4"/></g></g>
+              <circle class="dash" r="70"/>
+              <circle class="warm" r="70" pathLength="100"/>
+              <circle class="dots" r="74" pathLength="200"/>
+            </svg>
+          </div>
           <strong></strong>
           <output aria-live="polite"></output>
         </div>

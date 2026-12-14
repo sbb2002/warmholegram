@@ -49,6 +49,8 @@
       if (!tabs.includes(tab)) return;
       clearTimeout(tab.timer);
       tab.notice = {state, text:String(text?.message || text)};
+      // Blink the handle after a send until the user comes back to it.
+      if (state === 'success') tab.done = true;
       paint(tab);
       tab.timer = setTimeout(() => {
         tab.notice = null;
@@ -65,7 +67,7 @@
     const state = editing === tab ? 'rest' : notice?.state || (active ? 'sending' : 'rest');
     const pending = active?.progress == null;
     const classes = [state, !target.id && 'plus', opened === tab && 'open', editing === tab && 'editing', over && 'drag',
-      failed.length && 'retry', pending && 'pending'].filter(Boolean).join(' ');
+      failed.length && 'retry', pending && 'pending', tab.done && 'done'].filter(Boolean).join(' ');
     if (node.className !== classes) node.className = classes;
     tab.symbol.textContent = !target.id ? '+' : state === 'success' ? '✓' : '';
     tab.badge.textContent = failed.length ? String(failed.length) : '';
@@ -74,7 +76,8 @@
     else if (notice) text = notice.text;
     else if (active) {
       const percent = pending ? '전송 중…' : Math.floor(active.progress * 100) + '%';
-      node.style.setProperty('--progress', pending ? '25%' : percent);
+      node.style.setProperty('--p', pending ? 25 : active.progress * 100);
+      node.style.setProperty('--fill', pending ? '0%' : active.progress * 100 + '%');
       text = active.index + '/' + (active.index + outbox.queue.length) + ' · ' + percent;
     } else if (failed.length && !over) text = '배지를 눌러 다시 보내기';
     if (tab.output.textContent !== text) tab.output.textContent = text;
@@ -233,6 +236,10 @@
     return tabs[Math.max(0, Math.min(tabs.length-1, Math.floor(y/step)))];
   }
   function enter(tab, dragging = false) {
+    if (tab?.done) {
+      tab.done = false;
+      paint(tab);
+    }
     clearTimeout(leaveTimer);
     leaveTimer = null;
     if (opened === tab && drop === (dragging ? tab : null)) return;
