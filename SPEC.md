@@ -295,3 +295,66 @@ invoke('open_settings'), invoke('app_ready')           // 그대로
 
 - 받기(화이트홀): 봇방에 들어온 파일을 PC로 내려받기. `getUpdates` 폴링이 필요하고 웹훅을 쓰는 다른 프로그램과 충돌할 수 있어 따로 설계한다.
 - 대화방마다 다른 봇 토큰, 여러 모니터 중 선택.
+
+---
+
+## 10. v4: UI 마무리 — 탭 안 편집기, 테마 메뉴, 물리 블랙홀
+
+이 절은 9절보다 우선한다.
+
+### 10.1 결정
+
+| 항목 | 결정 | 이유 |
+|---|---|---|
+| 트레이 | **제거** | 우클릭 메뉴에 Exit가 있고, 숨긴 캐비넷은 exe 재실행으로 불러온다. 숨기기 메뉴도 없앤다 |
+| 설정창 | **제거** → 탭 안 편집기 | 설정이 그 탭 자리에서 바로 열린다 |
+| 봇 토큰 | **대화방마다** (`Target.bot_token`) | 탭마다 토큰을 고칠 수 있어야 한다. v3의 공통 토큰은 각 탭으로 복사해 옮긴다 |
+| 공통 설정 | 편집기 아래 한 줄: 자동 실행, 왼쪽/오른쪽 | 별도 창 없이 |
+| 슬라이더 | 제거 (투명도·회전 속도) | 블랙홀은 물리 연출로 고정 |
+
+### 10.2 우클릭 메뉴 (HTML, 테마)
+
+손잡이나 서랍에서 우클릭하면 커서 옆에 어두운 유리 패널 메뉴: **Open this chatroom / Add new chatroom / Settings / Exit**.
+`+` 탭(미설정)에서는 Add new chatroom과 Exit만. Esc·바깥 클릭으로 닫힌다. 메뉴가 떠 있는 동안은 마우스 영역 폭을 넓힌다.
+
+- Open this chatroom → `open_chat`
+- Add new chatroom → 새 탭(팔레트의 다음 색)을 만들고 바로 그 탭의 편집기를 연다. 저장 전에 닫으면 새 탭은 사라진다
+- Settings → 그 탭의 서랍이 **옆으로 한 번 더 확장**되어 편집기가 된다
+- Exit → `quit`
+
+### 10.3 탭 편집기 (Settings)
+
+서랍(블랙홀 영역)이 왼쪽으로 더 넓어지며 오른쪽 부분에 편집 칸이 나타난다. 왼쪽에 손잡이, 그다음 블랙홀(미리보기), 편집 칸, **맨 오른쪽 끝에 빨간 휴지통 버튼(서랍 높이를 꽉 채우는 세로 막대)**.
+
+- 이름, Chat ID, Bot Token. Chat ID와 Bot Token 칸은 오른쪽 끝에 가림 눈 버튼(기본 가림).
+- 손잡이 색: 팔레트 스와치 + 직접 고르기. 바꾸는 즉시 손잡이·서랍 테두리·블랙홀 강착원반 색조가 함께 바뀐다(미리보기, 저장 전에는 되돌릴 수 있음).
+- 저장(Enter) / 취소(Esc). 저장하면 Rust가 텔레그램에 확인한다: 토큰·대화방이 거절되면 해당 칸 아래에 이유, 네트워크 문제면 저장하고 경고.
+- 휴지통 → 서랍 안 확인 팝업 `"<이름>" 대화방을 지울까요?` [지우기] [취소]. 지우면 그 탭의 대기·실패 항목도 버린다.
+- 공통 줄: 자동 실행 토글, 왼쪽/오른쪽.
+
+### 10.4 블랙홀 연출
+
+실제 블랙홀의 광학 효과를 반영하되 무섭지 않게 보정한다.
+- **중력 렌즈**: 원반의 뒤쪽이 그림자 위아래로 휘어 보이는 고리 (인터스텔라 구도). 그림자 반지름 ≈ 2.6 rₛ.
+- **광자 고리**: 그림자 가장자리의 얇고 밝은 고리.
+- **도플러 비밍**: 다가오는 쪽 원반이 더 밝고 푸르게, 멀어지는 쪽은 어둡고 붉게. 회전에 따라 강도 차를 준다.
+- **중력 적색편이**: 안쪽으로 갈수록 색이 따뜻해지고 어두워짐.
+- 보정: 탭 색으로 색조, 그림자는 완전한 검정 대신 깊은 남보라, 부드러운 블룸, 기울기 약 75°(위에서 비스듬히), 날카로운 대비 피함.
+- 구현: WebGL 프래그먼트 셰이더 또는 Canvas 2D 근사, 외부 의존성 없음. 서랍이 열려 있을 때만 그린다. 대기 중 GPU 0.
+
+### 10.5 IPC (v4)
+
+```ts
+type Target = { id; name; chat_id; bot_token; color };
+type Config = { targets: Target[]; dock: { side: 'right'|'left'; y }; autostart: boolean };
+invoke('get_config'): Config
+invoke('save_target', { target }): { target: Target; bot_username: string|null; chat_kind: string|null; warning: string|null }
+        // reject { message, field: 'bot_token'|'chat_id'|null }. 새 id면 추가(최대 8), 있으면 교체. 이름이 비면 대화방 이름으로
+invoke('delete_target', { id }): void
+invoke('set_prefs', { autostart, side }): { warning: string|null }
+invoke('quit'): void
+// 그대로: send_text, send_file, open_chat, layout, move_dock, app_ready
+// 제거: save_config, get_connection, is_configured, show_menu, open_settings
+```
+- `layout` 폭 상한 560. 창 폭은 560 고정 (마우스 영역만 layout 폭).
+- 이벤트: `settings-changed`(Config)는 저장·삭제·공통 설정 후에 보낸다. `settings-preview` 제거. `send-progress`, `summon` 그대로.

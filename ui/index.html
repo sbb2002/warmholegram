@@ -4,7 +4,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Wormhole</title>
 <link rel="stylesheet" href="widget.css">
+<link rel="stylesheet" href="editor.css">
 <script defer src="portal.js"></script>
+<script defer src="lens.js"></script>
+<script defer src="editor.js"></script>
 <script defer src="main.js"></script>
 <body>
   <main aria-label="대화방"></main>
@@ -17,15 +20,51 @@
           <button class="badge" aria-label="실패한 항목 다시 보내기"></button>
         </div>
         <div class="scene">
-          <div class="hole" aria-hidden="true">
-            <i class="disk"></i><i class="core"></i><i class="orbit"></i>
-            <i class="ring"></i>
-          </div>
+          <div class="hole" aria-hidden="true"><i class="ring"></i></div>
           <strong></strong>
           <output aria-live="polite"></output>
         </div>
       </div>
     </section>
   </template>
+  <nav id="menu" hidden aria-label="대화방 메뉴">
+    <button id="openChat"><svg viewBox="0 0 24 24"><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7m-2 10L21 3m-8 0h8v8"/></svg>Open this chatroom</button>
+    <button id="addChat"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>Add new chatroom</button>
+    <button id="editChat"><svg viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h10m5 0h3"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>Settings</button>
+    <button id="quit"><svg viewBox="0 0 24 24"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg>Exit</button>
+  </nav>
+  <form id="editor" hidden autocomplete="off" aria-label="대화방 설정">
+    <fieldset>
+      <label class="field">이름<input id="name" maxlength="32" placeholder="비우면 대화방 이름 사용"></label>
+      <div class="field"><label for="chat_id">Chat ID</label>
+        <input id="chat_id" type="password" spellcheck="false" autocomplete="off" aria-describedby="chatError">
+        <button type="button" class="eye" id="chatEye" aria-label="Chat ID 표시" aria-pressed="false"></button>
+      </div>
+      <output id="chatError" role="alert"></output>
+      <div class="field"><label for="bot_token">Bot Token</label>
+        <input id="bot_token" type="password" spellcheck="false" autocomplete="off" aria-describedby="tokenError">
+        <button type="button" class="eye" id="tokenEye" aria-label="Bot Token 표시" aria-pressed="false"></button>
+      </div>
+      <output id="tokenError" role="alert"></output>
+      <div class="colors">손잡이 색<div id="swatches"></div><input type="color" id="custom" aria-label="직접 색상 선택" title="직접 색상 선택"></div>
+      <div class="prefs">
+        <label><input type="checkbox" role="switch" id="autostart">자동 실행</label>
+        <div class="sides">
+          <label><input type="radio" name="side" id="left">왼쪽</label>
+          <label><input type="radio" name="side" id="right">오른쪽</label>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="cancel" type="button">취소</button>
+        <button id="save" type="submit">저장</button>
+      </div>
+    </fieldset>
+    <button type="button" id="trash" title="대화방 삭제" aria-label="대화방 삭제">
+      <svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
+    </button>
+    <div id="confirm" hidden role="alertdialog" aria-modal="true" aria-labelledby="question">
+      <div><p id="question"></p><button id="keep" type="button">취소</button><button id="remove" type="button">지우기</button></div>
+    </div>
+  </form>
 </body>
 </html>

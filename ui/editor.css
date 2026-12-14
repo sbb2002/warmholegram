@@ -1,0 +1,98 @@
+﻿[hidden] { display:none !important }
+button,input { font:inherit; color:inherit; border:0; border-radius:7px; min-width:0 }
+button { background:transparent; cursor:pointer; padding:0 }
+button:disabled { cursor:default; opacity:.48 }
+:focus-visible { outline:2px solid #b6b0ff; outline-offset:1px }
+svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+#menu {
+  position:fixed; z-index:10; width:204px; padding:6px;
+  background:linear-gradient(135deg,#242441f7,#101020fa);
+  border:1px solid color-mix(in srgb,var(--color) 40%,#393554);
+  border-radius:15px; box-shadow:0 6px 21px #05041888; backdrop-filter:blur(14px);
+}
+#menu button {
+  display:flex; align-items:center; width:100%; gap:11px; height:36px;
+  font-size:13px; font-weight:500; padding:0 10px;
+}
+#menu svg { color:var(--color) }
+#menu button:hover:enabled,#menu button:focus-visible { background:color-mix(in srgb,var(--color) 21%,transparent) }
+#menu #quit { border-top:1px solid #ffffff16; border-radius:0 0 8px 8px; margin-top:4px; color:#ffafbe }
+#quit svg { color:inherit }
+main:has(.editing) { --spread:calc((var(--editor-height) - var(--step)) / 2) }
+section.open.editing .panel {
+  width:550px; height:var(--editor-height); flex-direction:row;
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--color) 75%,#27273e),0 3px 12px #02021488;
+  background:radial-gradient(ellipse at 23% 45%,color-mix(in srgb,var(--color) 28%,#141126),#101022 57%);
+}
+.editing .rail { cursor:default }
+.editing .scene { height:100% }
+.editing .scene strong { max-width:182px }
+.editing .badge { display:none }
+.editing output { color:#c1bedf }
+#editor {
+  display:flex; flex:1; min-width:0; height:100%; font-size:12px;
+  border-left:1px solid #ffffff14; color:#ddddef;
+}
+fieldset {
+  min-width:0; flex:1; margin:0; padding:12px 11px; border:none; display:flex;
+  flex-direction:column; justify-content:center; gap:7px;
+}
+.field { position:relative; display:grid; grid-template-columns:62px 1fr; align-items:center }
+.field input {
+  height:31px; padding:0 8px; border:1px solid #ffffff21; background:#06061799;
+  font-size:12px; color:white; user-select:text;
+}
+.field input:not(#name) { padding-right:30px }
+.field input::placeholder { color:#908fa8 }
+input::-ms-reveal { display:none }
+.eye { position:absolute; right:1px; width:29px; height:29px; display:grid; place-items:center; color:#aaa6ca }
+.eye:hover { color:white }
+.eye::before {
+  content:""; width:11px; height:11px; border:1.5px solid currentColor; border-radius:80% 10%;
+  transform:rotate(45deg); background:radial-gradient(circle,currentColor 28%,transparent 33%);
+}
+.eye[aria-pressed=false]::after { content:""; position:absolute; width:19px; height:1.5px; background:currentColor; transform:rotate(45deg) }
+#editor output { display:none; color:#ffabb7; font-size:11px; line-height:14px; white-space:normal; overflow-wrap:anywhere; user-select:text }
+#editor output:not(:empty) { display:block; max-height:42px; overflow:auto }
+fieldset.hasError { gap:4px; padding-block:6px }
+.colors,.prefs,.actions,#swatches,.prefs label { display:flex; align-items:center }
+.colors { height:26px; gap:9px }
+#swatches { gap:7px; margin-left:auto }
+#swatches button,#custom { width:17px; height:17px; cursor:pointer; border-radius:50% }
+#swatches button[aria-pressed=true] { outline:1.5px solid white; outline-offset:2px }
+#custom { padding:0; background:conic-gradient(#f778af,#f8ce70,#6bfbc4,#7bacff,#f778af); width:21px; height:21px }
+#custom::-webkit-color-swatch-wrapper { padding:4px }
+#custom::-webkit-color-swatch { border:1px solid #fff8; border-radius:50% }
+.prefs { border-top:1px solid #ffffff17; padding-top:8px; justify-content:space-between }
+.prefs label { gap:6px; cursor:pointer }
+#autostart { appearance:none; width:30px; height:18px; margin:0; border-radius:12px; background:#393851; padding:3px; cursor:pointer }
+#autostart::after { content:""; display:block; width:12px; height:12px; border-radius:50%; background:white }
+#autostart:checked { background:#7860dc }
+#autostart:checked::after { transform:translateX(12px) }
+.sides { display:flex; padding:2px; background:#080817; border-radius:8px }
+.sides label { padding:2px 9px; font-size:11px; color:#aba9c6; border-radius:6px }
+.sides label:has(:checked) { background:#443b78; color:white }
+.sides input { position:absolute; opacity:0; width:1px; height:1px }
+.sides label:focus-within { outline:1px solid #bdbaff }
+.actions { gap:7px }
+.actions button,#confirm button { height:31px; flex:1; background:#ffffff11; border:1px solid #ffffff19 }
+#save { flex:1.6; color:white; font-weight:600; background:linear-gradient(110deg,#7357df,#555adc) }
+.actions button:hover,#confirm button:hover { filter:brightness(1.25) }
+#trash {
+  flex:none; width:34px; height:100%; border-radius:0; display:grid; place-items:center;
+  background:linear-gradient(#6a193a,#b42b50,#6a193a); color:white;
+}
+#trash:hover { background:#da3457 }
+#confirm { position:absolute; z-index:4; inset:0; display:grid; place-items:center; background:#050519c9 }
+#confirm div {
+  width:300px; padding:18px; text-align:center; border-radius:16px; background:#201c35;
+  border:1px solid #ff9aac44; box-shadow:0 12px 36px #0005;
+}
+#question { margin:0 0 15px; overflow-wrap:anywhere; font-size:14px; line-height:21px }
+#confirm button { width:100px; margin:0 4px }
+#confirm #remove { color:white; background:#bb2949 }
+@media (prefers-reduced-motion:no-preference) {
+  #editor { animation:appear 100ms 90ms both }
+  #menu { animation:appear 100ms both }
+  @keyframes appear { from { opacity:0 } to { opacity:1 } }
+}

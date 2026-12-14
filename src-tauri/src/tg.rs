@@ -10,24 +10,13 @@ pub const MAX_PHOTO: usize = 10 * 1024 * 1024; // sendPhoto 한도
 const MAX_TEXT: usize = 4096; // sendMessage 한도 (문자 수)
 const CHUNK: usize = 64 * 1024;
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct Settings {
-    pub image_opacity: f64,
-    pub rotation_speed: f64,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self { image_opacity: 0.95, rotation_speed: 2.0 }
-    }
-}
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Target {
     pub id: String,
     pub name: String,
     pub chat_id: String,
+    pub bot_token: String,
     pub color: String,
 }
 
@@ -59,55 +48,42 @@ pub const PALETTE: [&str; 6] = ["#8b7bff", "#5ce1ff", "#ffb25c", "#ff6ad5", "#6d
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    pub bot_token: String,
     pub targets: Vec<Target>,
     pub dock: Dock,
     pub autostart: bool,
-    pub settings: Settings,
-    /// v2 형식의 단일 대화방. 읽을 때만 쓰고 targets로 옮긴다.
+    /// v2·v3의 공통 토큰과 v2의 단일 대화방. 읽을 때만 쓰고 각 탭으로 옮긴다.
+    #[serde(skip_serializing)]
+    pub bot_token: String,
     #[serde(skip_serializing)]
     pub chat_id: String,
 }
 
-/// save_config의 거절 값. target은 문제가 있는 Target.id.
+/// save_target의 거절 값. field는 문제가 있는 입력 칸.
 #[derive(Debug, Serialize, PartialEq)]
-pub struct SaveError {
+pub struct FieldError {
     pub message: String,
-    pub target: Option<String>,
+    pub field: Option<&'static str>,
 }
 
-impl From<String> for SaveError {
+impl From<String> for FieldError {
     fn from(message: String) -> Self {
-        Self { message, target: None }
+        Self { message, field: None }
     }
 }
 
-fn err_at(t: &Target, message: impl Into<String>) -> SaveError {
-    SaveError { message: message.into(), target: Some(t.id.clone()) }
+fn at(field: &'static str, message: impl Into<String>) -> FieldError {
+    FieldError { message: message.into(), field: Some(field) }
 }
 
-impl Config {
-    pub fn is_configured(&self) -> bool {
-        !self.bot_token.is_empty() && !self.targets.is_empty()
-    }
-
-    /// v2 설정(최상위 chat_id)을 탭 하나로 옮긴다. 옮겼으면 true.
-    pub fn migrate(&mut self) -> bool {
-        let legacy = std::mem::take(&mut self.chat_id);
-        if legacy.is_empty() || !self.targets.is_empty() {
-            return false;
-        }
-        self.targets.push(Target { id: "t1".into(), name: "내 봇방".into(), chat_id: legacy, color: PALETTE[0].into() });
-        true
-    }
-
-    pub fn target(&self, id: &str) -> Result<&Target, String> {
-        self.targets.iter().find(|t| t.id == id).ok_or_else(|| "없는 대화방입니다. 설정을 확인하세요.".into())
-    }
-
-    /// 공백 제거, 형식 검사, 값 범위 고정.
-    pub fn validate(&mut self) -> Result<(), SaveError> {
+impl Target {
+    /// 공백 제거, 형식 검사. 색이 이상하면 팔레트 색으로.
+    pub fn validate(&mut self, index: usize) -> Result<(), FieldError> {
         self.bot_token = self.bot_token.trim().to_string();
+        self.chat_id = self.chat_id.trim().to_string();
+        self.name = self.name.trim().chars().take(32).collect();
+        if self.id.trim().is_empty() {
+            return Err("탭 id가 없습니다.".to_string().into());
+        }
         let token_ok = self.bot_token.split_once(':').is_some_and(|(id, key)| {
             !id.is_empty()
                 && id.bytes().all(|b| b.is_ascii_digit())
@@ -115,35 +91,38 @@ impl Config {
                 && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
         });
         if !token_ok {
-            return Err("봇 토큰 형식이 올바르지 않습니다. (예: 123456:ABC-def_123)".to_string().into());
+            return Err(at("bot_token", "봇 토큰 형식이 올바르지 않습니다. (예: 123456:ABC-def_123)"));
         }
-        if self.targets.is_empty() {
-            return Err("대화방을 하나 이상 추가하세요.".to_string().into());
+        if self.chat_id.parse::<i64>().is_err() {
+            return Err(at("chat_id", "Chat ID는 숫자여야 합니다."));
         }
-        if self.targets.len() > MAX_TARGETS {
-            return Err(format!("대화방은 최대 {MAX_TARGETS}개까지 둘 수 있습니다.").into());
+        let hex = self.color.strip_prefix('#').is_some_and(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+        if !hex {
+            self.color = PALETTE[index % PALETTE.len()].into();
         }
-        let mut seen = std::collections::HashSet::new();
-        for (i, t) in self.targets.iter_mut().enumerate() {
-            t.chat_id = t.chat_id.trim().to_string();
-            t.name = t.name.trim().chars().take(32).collect();
-            if t.id.is_empty() || !seen.insert(t.id.clone()) {
-                t.id = format!("t{i}-{}", seen.len());
-                seen.insert(t.id.clone());
-            }
-            let hex = t.color.strip_prefix('#').is_some_and(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()));
-            if !hex {
-                t.color = PALETTE[i % PALETTE.len()].into();
-            }
-            if t.chat_id.parse::<i64>().is_err() {
-                return Err(err_at(t, "Chat ID는 숫자여야 합니다."));
-            }
-        }
-        let s = &mut self.settings;
-        s.image_opacity = s.image_opacity.clamp(0.1, 1.0);
-        s.rotation_speed = s.rotation_speed.clamp(0.0, 20.0);
-        self.dock.y = if self.dock.y.is_finite() { self.dock.y.clamp(0.0, 1.0) } else { 0.5 };
         Ok(())
+    }
+}
+
+impl Config {
+    /// 예전 형식을 옮긴다: v2 단일 대화방 → 탭 하나, 공통 토큰 → 토큰이 빈 탭마다. 바뀌었으면 true.
+    pub fn migrate(&mut self) -> bool {
+        let token = std::mem::take(&mut self.bot_token);
+        let legacy = std::mem::take(&mut self.chat_id);
+        let mut changed = false;
+        if !legacy.is_empty() && self.targets.is_empty() {
+            self.targets.push(Target { id: "t1".into(), name: "내 봇방".into(), chat_id: legacy, color: PALETTE[0].into(), ..Default::default() });
+            changed = true;
+        }
+        for t in self.targets.iter_mut().filter(|t| t.bot_token.is_empty() && !token.is_empty()) {
+            t.bot_token = token.clone();
+            changed = true;
+        }
+        changed
+    }
+
+    pub fn target(&self, id: &str) -> Result<&Target, String> {
+        self.targets.iter().find(|t| t.id == id).ok_or_else(|| "없는 대화방입니다. 설정을 확인하세요.".into())
     }
 }
 
@@ -319,38 +298,14 @@ mod tests {
         assert_eq!(method_for("noext", 10), ("sendDocument", "document"));
     }
 
-    fn cfg(targets: &[(&str, &str)]) -> Config {
-        Config {
-            bot_token: " 123:AB_c-9 ".into(),
-            targets: targets
-                .iter()
-                .map(|(id, chat)| Target { id: (*id).into(), chat_id: (*chat).into(), ..Default::default() })
-                .collect(),
-            ..Default::default()
-        }
-    }
-
     #[test]
-    fn validates_config() {
-        let mut c = cfg(&[("a", " -100123 "), ("a", "5")]);
-        c.settings = Settings { image_opacity: 5.0, rotation_speed: -1.0 };
-        c.dock.y = 7.0;
-        assert!(c.validate().is_ok());
-        assert_eq!(c.bot_token, "123:AB_c-9");
-        assert_eq!(c.targets[0].chat_id, "-100123");
-        assert_ne!(c.targets[0].id, c.targets[1].id, "중복 id는 고친다");
-        assert_eq!(c.targets[1].color, PALETTE[1]);
-        assert_eq!(c.settings, Settings { image_opacity: 1.0, rotation_speed: 0.0 });
-        assert_eq!(c.dock.y, 1.0);
-
-        let mut bad = cfg(&[("a", "1"), ("b", "x1")]);
-        assert_eq!(bad.validate().unwrap_err().target.as_deref(), Some("b"));
-        assert!(cfg(&[]).validate().is_err());
-        assert!(cfg(&[("a", "1"); 9]).validate().is_err());
-        for t in ["", "abc:x", "123:", "123:a b"] {
-            let mut c = cfg(&[("a", "1")]);
-            c.bot_token = t.into();
-            assert!(c.validate().unwrap_err().target.is_none(), "{t}");
+    fn validates_target() {
+        let mut t = Target { id: "a".into(), name: "  이름 ".into(), chat_id: " -100123 ".into(), bot_token: " 123:AB_c-9 ".into(), color: "red".into() };
+        assert!(t.validate(1).is_ok());
+        assert_eq!((t.name.as_str(), t.chat_id.as_str(), t.bot_token.as_str(), t.color.as_str()), ("이름", "-100123", "123:AB_c-9", PALETTE[1]));
+        for (token, chat, field) in [("", "1", "bot_token"), ("abc:x", "1", "bot_token"), ("123:", "1", "bot_token"), ("123:a b", "1", "bot_token"), ("123:a", "x1", "chat_id")] {
+            let mut t = Target { id: "a".into(), chat_id: chat.into(), bot_token: token.into(), ..Default::default() };
+            assert_eq!(t.validate(0).unwrap_err().field, Some(field), "{token} {chat}");
         }
         assert!(friendly("Unauthorized").contains("토큰"));
         assert!(friendly("Bad Request: chat not found").contains("/start"));
@@ -360,16 +315,20 @@ mod tests {
     }
 
     #[test]
-    fn migrates_v2() {
+    fn migrates_old_configs() {
+        // v2: 공통 토큰 + 단일 chat_id
         let mut c: Config = serde_json::from_str(r#"{"bot_token":"1:a","chat_id":"42","position":[1,2]}"#).unwrap();
         assert!(c.migrate());
-        assert!(c.is_configured());
-        assert_eq!(c.targets[0].chat_id, "42");
+        assert_eq!((c.targets[0].chat_id.as_str(), c.targets[0].bot_token.as_str()), ("42", "1:a"));
         let v = serde_json::to_value(&c).unwrap();
-        assert!(v["chat_id"].is_null() && v["position"].is_null(), "v2 필드는 다시 쓰지 않는다");
-        let mut c: Config = serde_json::from_str(r#"{"bot_token":"1:a"}"#).unwrap();
-        assert!(!c.migrate() && !c.is_configured());
-        assert_eq!(c.settings, Settings::default());
+        assert!(v["chat_id"].is_null() && v["bot_token"].is_null() && v["position"].is_null(), "옛 필드는 다시 쓰지 않는다");
+        // v3: 공통 토큰 + targets
+        let mut c: Config = serde_json::from_str(r#"{"bot_token":"1:a","targets":[{"id":"x","chat_id":"5"}],"settings":{}}"#).unwrap();
+        assert!(c.migrate());
+        assert_eq!(c.targets[0].bot_token, "1:a");
+        assert!(!c.migrate(), "두 번째는 바꿀 것이 없다");
+        let mut c: Config = serde_json::from_str("{}").unwrap();
+        assert!(!c.migrate() && c.targets.is_empty());
         assert_eq!(c.dock, Dock::default());
     }
 }

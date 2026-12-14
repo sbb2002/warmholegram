@@ -10,13 +10,10 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
     ipc::{InvokeBody, Request},
-    menu::{Menu, MenuItem, PredefinedMenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
-use tg::{ChatInfo, Config, SaveError, Side, TgError};
+use tg::{ChatInfo, Config, FieldError, Side, Target, TgError};
 use winreg::{RegKey, enums::{HKEY_CLASSES_ROOT, HKEY_CURRENT_USER}};
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -25,14 +22,15 @@ const RUN_VALUE: &str = "Wormhole";
 const FIRST_SIZE: (f64, f64) = (34.0, 480.0);
 /// 캐비넷 창의 실제 폭. 폭을 바꾸면 WebView2가 한 박자 늦게 따라와 깜빡이므로 고정하고,
 /// layout이 요청한 폭만큼만 마우스를 받는다 (나머지는 클릭이 뒤 창으로 통과).
-const WINDOW_W: f64 = 340.0;
+const WINDOW_W: f64 = 560.0;
 
 struct AppState {
     started: Instant,
     client: reqwest::Client,
     path: PathBuf,
     config: Mutex<Config>,
-    username: Mutex<Option<String>>,
+    /// bot_token → 봇 username
+    usernames: Mutex<HashMap<String, String>>,
     /// chat_id → getChat 결과 (대화방 열기용)
     chats: Mutex<HashMap<String, ChatInfo>>,
     /// 캐비넷의 (마우스를 받는 폭, 창 높이). layout이 정한다
@@ -44,9 +42,8 @@ impl AppState {
     fn config(&self) -> Config {
         self.config.lock().unwrap().clone()
     }
-    fn configured(&self) -> Result<Config, String> {
-        let c = self.config();
-        if c.is_configured() { Ok(c) } else { Err("먼저 설정에서 봇 토큰과 대화방을 입력하세요.".into()) }
+    fn target(&self, id: &str) -> Result<Target, String> {
+        self.config().target(id).cloned()
     }
     fn persist(&self) -> Result<(), String> {
         let json = serde_json::to_string_pretty(&self.config()).map_err(|e| e.to_string())?;
@@ -64,47 +61,33 @@ impl AppState {
         self.chats.lock().unwrap().insert(chat_id.to_string(), info.clone());
         Ok(info)
     }
-    /// getMe와 대화방마다 getChat을 동시에 호출한다. 토큰 오류만 Err, 대화방 오류는 결과 안에 담는다.
-    async fn connection(&self, cfg: &Config) -> Result<(Connection, Vec<Result<ChatInfo, TgError>>), TgError> {
-        let token = &cfg.bot_token;
-        let (bot, chats) = futures_util::join!(
-            tg::get_username(&self.client, token),
-            futures_util::future::join_all(cfg.targets.iter().map(|t| self.chat(token, &t.chat_id)))
-        );
-        let bot_username = bot?;
-        *self.username.lock().unwrap() = Some(bot_username.clone());
-        let statuses = cfg
-            .targets
-            .iter()
-            .zip(&chats)
-            .map(|(t, r)| match r {
-                Ok(c) => ChatStatus { id: t.id.clone(), title: c.title.clone(), kind: c.kind.clone(), error: None },
-                Err(TgError::Net(m) | TgError::Api(m)) => {
-                    ChatStatus { id: t.id.clone(), title: t.name.clone(), kind: String::new(), error: Some(m.clone()) }
-                }
-            })
-            .collect();
-        Ok((Connection { bot_username, chats: statuses }, chats))
+    async fn username(&self, token: &str) -> Result<String, TgError> {
+        if let Some(n) = self.usernames.lock().unwrap().get(token) {
+            return Ok(n.clone());
+        }
+        let n = tg::get_username(&self.client, token).await?;
+        self.usernames.lock().unwrap().insert(token.to_string(), n.clone());
+        Ok(n)
+    }
+    /// 설정을 바꾸고 저장한 뒤 모든 창에 알린다.
+    fn update(&self, app: &AppHandle, change: impl FnOnce(&mut Config)) -> Result<(), String> {
+        change(&mut self.config.lock().unwrap());
+        self.persist()?;
+        let _ = app.emit("settings-changed", get_config_impl(self));
+        Ok(())
     }
 }
 
 #[derive(Serialize)]
-struct ChatStatus {
-    id: String,
-    title: String,
-    kind: String,
-    error: Option<String>,
-}
-
-#[derive(Serialize)]
-struct Connection {
-    bot_username: String,
-    chats: Vec<ChatStatus>,
-}
-
-#[derive(Serialize)]
 struct SaveResult {
-    connection: Option<Connection>,
+    target: Target,
+    bot_username: Option<String>,
+    chat_kind: Option<String>,
+    warning: Option<String>,
+}
+
+#[derive(Serialize)]
+struct PrefsResult {
     warning: Option<String>,
 }
 
@@ -113,132 +96,136 @@ fn app_ready(state: State<AppState>) {
     eprintln!("[wormhole] first frame: {} ms after launch", state.started.elapsed().as_millis());
 }
 
-#[tauri::command]
-fn get_config(state: State<AppState>) -> Config {
+fn get_config_impl(state: &AppState) -> Config {
     Config { autostart: autostart_enabled(), ..state.config() }
 }
 
 #[tauri::command]
-fn is_configured(state: State<AppState>) -> bool {
-    state.config().is_configured()
+fn get_config(state: State<AppState>) -> Config {
+    get_config_impl(&state)
 }
 
-/// 형식 검사 → 텔레그램 연결 확인 → 저장.
-/// 텔레그램이 거절하면 저장하지 않고(문제 대화방을 target으로), 네트워크 문제면 저장하고 경고한다.
+/// 탭 하나 저장: 형식 검사 → 텔레그램 확인(getMe, getChat) → 추가 또는 교체.
+/// 텔레그램이 거절하면 저장하지 않고 해당 칸을 짚는다. 네트워크 문제면 저장하고 경고한다.
 #[tauri::command]
-async fn save_config(app: AppHandle, state: State<'_, AppState>, mut config: Config) -> Result<SaveResult, SaveError> {
-    config.validate()?;
-    let mut warnings = Vec::new();
-    let connection = match state.connection(&config).await {
-        Ok((conn, chats)) => {
-            for ((t, r), n) in config.targets.iter_mut().zip(chats).zip(1..) {
-                match r {
-                    Err(TgError::Api(m)) => return Err(SaveError { message: m, target: Some(t.id.clone()) }),
-                    Err(TgError::Net(m)) => warnings.push(m),
-                    Ok(c) if t.name.is_empty() => t.name = c.title,
-                    Ok(_) => {}
-                }
-                if t.name.is_empty() {
-                    t.name = format!("대화방 {n}");
-                }
-            }
-            Some(conn)
+async fn save_target(app: AppHandle, state: State<'_, AppState>, mut target: Target) -> Result<SaveResult, FieldError> {
+    let index = {
+        let cfg = state.config();
+        let existing = cfg.targets.iter().position(|t| t.id == target.id);
+        if existing.is_none() && cfg.targets.len() >= tg::MAX_TARGETS {
+            return Err(format!("대화방은 최대 {}개까지 둘 수 있습니다.", tg::MAX_TARGETS).into());
         }
-        Err(TgError::Api(m)) => return Err(m.into()),
+        existing.unwrap_or(cfg.targets.len())
+    };
+    target.validate(index)?;
+    state.usernames.lock().unwrap().remove(&target.bot_token); // 토큰을 다시 확인한다
+    let (bot, chat) = futures_util::join!(state.username(&target.bot_token), state.chat(&target.bot_token, &target.chat_id));
+    let mut warning = None;
+    let bot_username = match bot {
+        Ok(n) => Some(n),
+        Err(TgError::Api(m)) => return Err(FieldError { message: m, field: Some("bot_token") }),
         Err(TgError::Net(m)) => {
-            warnings.push(m);
-            for (t, n) in config.targets.iter_mut().zip(1..) {
-                if t.name.is_empty() {
-                    t.name = format!("대화방 {n}");
-                }
-            }
+            warning = Some(format!("연결은 확인하지 못했지만 저장했습니다. {m}"));
             None
         }
     };
-    if connection.is_none() || !warnings.is_empty() {
-        warnings.insert(0, "연결은 확인하지 못했지만 저장했습니다.".into());
-        warnings.truncate(2);
+    let chat_kind = match chat {
+        Ok(c) => {
+            if target.name.is_empty() {
+                target.name = c.title;
+            }
+            Some(c.kind)
+        }
+        // 토큰이 확인됐는데 대화방이 거절되면 대화방 문제
+        Err(TgError::Api(m)) if bot_username.is_some() => return Err(FieldError { message: m, field: Some("chat_id") }),
+        Err(_) => None,
+    };
+    if target.name.is_empty() {
+        target.name = format!("대화방 {}", index + 1);
     }
-    if let Err(e) = set_autostart(config.autostart) {
-        warnings.push(e);
-    }
-    if connection.is_none() {
-        *state.username.lock().unwrap() = None;
-    }
-    *state.config.lock().unwrap() = config.clone();
-    state.persist()?;
-    redock(&app);
-    let _ = app.emit("settings-changed", config);
-    Ok(SaveResult { connection, warning: (!warnings.is_empty()).then(|| warnings.join(" ")) })
+    let saved = target.clone();
+    state.update(&app, |c| match c.targets.iter_mut().find(|t| t.id == saved.id) {
+        Some(t) => *t = saved.clone(),
+        None => c.targets.push(saved.clone()),
+    })?;
+    Ok(SaveResult { target, bot_username, chat_kind, warning })
 }
 
 #[tauri::command]
-async fn get_connection(state: State<'_, AppState>) -> Result<Connection, String> {
-    let cfg = state.configured()?;
-    Ok(state.connection(&cfg).await?.0)
+fn delete_target(app: AppHandle, state: State<AppState>, id: String) -> Result<(), String> {
+    state.update(&app, |c| c.targets.retain(|t| t.id != id))
+}
+
+/// 공통 설정: 자동 실행, 도킹 방향.
+#[tauri::command]
+fn set_prefs(app: AppHandle, state: State<AppState>, autostart: bool, side: Side) -> Result<PrefsResult, String> {
+    let warning = set_autostart(autostart).err();
+    state.update(&app, |c| {
+        c.autostart = autostart;
+        c.dock.side = side;
+    })?;
+    redock(&app);
+    Ok(PrefsResult { warning })
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
 }
 
 #[tauri::command]
 async fn send_text(state: State<'_, AppState>, target: String, text: String) -> Result<(), String> {
-    let cfg = state.configured()?;
-    let chat = cfg.target(&target)?.chat_id.clone();
-    tg::send_text(&state.client, &cfg.bot_token, &chat, text).await
+    let t = state.target(&target)?;
+    tg::send_text(&state.client, &t.bot_token, &t.chat_id, text).await
 }
 
 /// raw body = 파일 바이트, 헤더 x-name(URI 인코딩된 파일 이름), x-id(진행률 매칭용), x-target(Target.id).
 #[tauri::command]
 async fn send_file(app: AppHandle, state: State<'_, AppState>, request: Request<'_>) -> Result<(), String> {
-    let cfg = state.configured()?;
     let InvokeBody::Raw(data) = request.body() else {
         return Err("파일 데이터가 없습니다.".into());
     };
     let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    let chat = cfg.target(&header("x-target"))?.chat_id.clone();
+    let t = state.target(&header("x-target"))?;
     let name = percent_decode(&header("x-name"));
     let name = if name.is_empty() { "file".to_string() } else { name };
     let id = header("x-id");
     let progress = move |sent: usize, total: usize| {
         let _ = app.emit_to("main", "send-progress", serde_json::json!({ "id": id, "sent": sent, "total": total }));
     };
-    tg::send_file(&state.client, &cfg.bot_token, &chat, &name, Bytes::copy_from_slice(data), progress).await
+    tg::send_file(&state.client, &t.bot_token, &t.chat_id, &name, Bytes::copy_from_slice(data), progress).await
 }
 
 #[tauri::command]
-async fn open_chat(app: AppHandle, target: String) -> Result<(), String> {
-    open_chat_impl(&app, &target).await
-}
-
-// 창 생성은 Windows에서 동기 command로 하면 교착되므로 async.
-#[tauri::command]
-async fn open_settings(app: AppHandle) -> Result<(), String> {
-    open_settings_window(&app).map_err(|e| e.to_string())
-}
-
-/// 우클릭 메뉴. 메뉴 이벤트는 트레이와 같은 전역 핸들러(handle_menu)가 처리한다.
-#[tauri::command]
-fn show_menu(window: WebviewWindow, state: State<AppState>, target: Option<String>) -> Result<(), String> {
-    let h = window.app_handle();
-    let chat = target.and_then(|id| state.config().target(&id).ok().map(|t| (format!("chat:{id}"), format!("{} 열기", t.name))));
-    let menu = (|| {
-        let menu = Menu::with_items(h, &[
-            &MenuItem::with_id(h, "settings", "설정", true, None::<&str>)?,
-            &PredefinedMenuItem::separator(h)?,
-            &MenuItem::with_id(h, "hide", "숨기기", true, None::<&str>)?,
-            &MenuItem::with_id(h, "quit", "종료", true, None::<&str>)?,
-        ])?;
-        if let Some((id, label)) = &chat {
-            menu.prepend(&MenuItem::with_id(h, id, label, true, None::<&str>)?)?;
-        }
-        Ok::<_, tauri::Error>(menu)
-    })()
-    .map_err(|e| e.to_string())?;
-    window.popup_menu(&menu).map_err(|e| e.to_string())
+async fn open_chat(state: State<'_, AppState>, target: String) -> Result<(), String> {
+    let t = state.target(&target)?;
+    let cached = state.chats.lock().unwrap().get(&t.chat_id).cloned();
+    let chat = match cached {
+        Some(c) => c,
+        None => state.chat(&t.bot_token, &t.chat_id).await?,
+    };
+    // 개인 대화 → 봇, 공개 그룹·채널 → 그 username, 비공개 → 웹에서 chat_id로
+    let domain = match (chat.kind.as_str(), chat.username) {
+        ("private", _) => Some(state.username(&t.bot_token).await?),
+        (_, u) => u,
+    };
+    let desktop = RegKey::predef(HKEY_CLASSES_ROOT).open_subkey(r"tg\shell\open\command").is_ok();
+    let url = match domain {
+        Some(d) if desktop => format!("tg://resolve?domain={d}"),
+        Some(d) => format!("https://web.telegram.org/k/#@{d}"),
+        None => format!("https://web.telegram.org/k/#{}", t.chat_id),
+    };
+    std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", &url])
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("대화방 열기 실패: {e}"))
 }
 
 /// 캐비넷 크기 변경. 가장자리에 붙인 채 세로 중심을 유지한다.
 #[tauri::command]
 fn layout(app: AppHandle, state: State<AppState>, width: f64, height: f64) {
-    *state.size.lock().unwrap() = (width.clamp(20.0, 800.0), height.clamp(40.0, 2000.0));
+    *state.size.lock().unwrap() = (width.clamp(20.0, WINDOW_W), height.clamp(40.0, 2000.0));
     redock(&app);
 }
 
@@ -318,43 +305,6 @@ fn redock(app: &AppHandle) {
     let _ = w.set_size(LogicalSize::new(WINDOW_W, size.1));
 }
 
-async fn open_chat_impl(app: &AppHandle, target: &str) -> Result<(), String> {
-    let state = app.state::<AppState>();
-    let cfg = state.configured()?;
-    let chat_id = cfg.target(target)?.chat_id.clone();
-    let cached = state.chats.lock().unwrap().get(&chat_id).cloned();
-    let chat = match cached {
-        Some(c) => c,
-        None => state.chat(&cfg.bot_token, &chat_id).await?,
-    };
-    // 개인 대화 → 봇, 공개 그룹·채널 → 그 username, 비공개 → 웹에서 chat_id로
-    let domain = match (chat.kind.as_str(), chat.username) {
-        ("private", _) => {
-            let cached = state.username.lock().unwrap().clone();
-            Some(match cached {
-                Some(n) => n,
-                None => {
-                    let n = tg::get_username(&state.client, &cfg.bot_token).await?;
-                    *state.username.lock().unwrap() = Some(n.clone());
-                    n
-                }
-            })
-        }
-        (_, u) => u,
-    };
-    let desktop = RegKey::predef(HKEY_CLASSES_ROOT).open_subkey(r"tg\shell\open\command").is_ok();
-    let url = match domain {
-        Some(d) if desktop => format!("tg://resolve?domain={d}"),
-        Some(d) => format!("https://web.telegram.org/k/#@{d}"),
-        None => format!("https://web.telegram.org/k/#{chat_id}"),
-    };
-    std::process::Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", &url])
-        .spawn()
-        .map(drop)
-        .map_err(|e| format!("대화방 열기 실패: {e}"))
-}
-
 fn autostart_enabled() -> bool {
     RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey(RUN_KEY)
@@ -415,58 +365,20 @@ fn warm_cache(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
-        let cfg = state.config();
-        if cfg.is_configured() {
-            if let Err(e) = state.connection(&cfg).await {
-                eprintln!("[wormhole] 연결 확인 실패: {}", String::from(e));
+        for t in state.config().targets {
+            if let Err(e) = state.chat(&t.bot_token, &t.chat_id).await {
+                eprintln!("[wormhole] {} 확인 실패: {}", t.id, String::from(e));
             }
         }
     });
 }
 
-fn open_settings_window(app: &AppHandle) -> tauri::Result<()> {
-    if let Some(w) = app.get_webview_window("settings") {
-        w.unminimize()?;
-        w.show()?;
-        return w.set_focus();
-    }
-    WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
-        .title("웜홀 설정")
-        .inner_size(420.0, 560.0)
-        .resizable(false)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .center()
-        .build()
-        .map(drop)
-}
-
-/// 캐비넷을 보이게 하고(가장자리에 다시 붙여서) summon 연출을 요청한다 (재실행·트레이 보이기).
+/// 캐비넷을 보이게 하고(가장자리에 다시 붙여서) summon 연출을 요청한다 (exe 재실행).
 fn summon(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         redock(app);
         let _ = w.show();
         let _ = w.emit("summon", ());
-    }
-}
-
-fn handle_menu(app: &AppHandle, id: &str) {
-    match id {
-        "show" => summon(app),
-        "hide" => { app.get_webview_window("main").map(|w| w.hide()); }
-        "settings" => { let _ = open_settings_window(app); }
-        "quit" => app.exit(0),
-        id => {
-            if let Some(target) = id.strip_prefix("chat:") {
-                let (app, target) = (app.clone(), target.to_string());
-                tauri::async_runtime::spawn(async move {
-                    if let Err(e) = open_chat_impl(&app, &target).await {
-                        eprintln!("[wormhole] {e}");
-                    }
-                });
-            }
-        }
     }
 }
 
@@ -490,45 +402,14 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     main.build()?.set_ignore_cursor_events(true)?;
     watch_cursor(h.clone());
     eprintln!("[wormhole] main window built: {} ms", app.state::<AppState>().started.elapsed().as_millis());
-
-    let menu = Menu::with_items(h, &[
-        &MenuItem::with_id(h, "show", "웜홀 보이기", true, None::<&str>)?,
-        &MenuItem::with_id(h, "hide", "웜홀 숨기기", true, None::<&str>)?,
-        &PredefinedMenuItem::separator(h)?,
-        &MenuItem::with_id(h, "settings", "설정", true, None::<&str>)?,
-        &PredefinedMenuItem::separator(h)?,
-        &MenuItem::with_id(h, "quit", "종료", true, None::<&str>)?,
-    ])?;
-    TrayIconBuilder::new()
-        .icon(app.default_window_icon().cloned().ok_or("아이콘 없음")?)
-        .tooltip("Wormhole")
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        // 트레이 메뉴와 우클릭 메뉴(show_menu)의 이벤트를 모두 받는다
-        .on_menu_event(|app, e| handle_menu(app, e.id.as_ref()))
-        .on_tray_icon_event(|tray, e| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
-                let app = tray.app_handle();
-                match app.get_webview_window("main") {
-                    Some(w) if w.is_visible().unwrap_or(false) => { let _ = w.hide(); }
-                    _ => summon(app),
-                }
-            }
-        })
-        .build(app)?;
-
-    if app.state::<AppState>().config().is_configured() {
-        warm_cache(h);
-    } else {
-        open_settings_window(h)?;
-    }
+    warm_cache(h);
     Ok(())
 }
 
 fn main() {
     let started = Instant::now();
     tauri::Builder::default()
-        // 두 번째 실행은 새 창 대신 기존 위젯을 불러낸다 (반드시 첫 플러그인)
+        // 두 번째 실행은 새 창 대신 기존 캐비넷을 불러낸다 (반드시 첫 플러그인)
         .plugin(tauri_plugin_single_instance::init(|app, _, _| summon(app)))
         .setup(move |app| {
             eprintln!("[wormhole] setup: {} ms", started.elapsed().as_millis());
@@ -543,7 +424,7 @@ fn main() {
                 client,
                 path,
                 config: Mutex::new(config),
-                username: Mutex::new(None),
+                usernames: Mutex::new(HashMap::new()),
                 chats: Mutex::new(HashMap::new()),
                 size: Mutex::new(FIRST_SIZE),
                 dock_gen: AtomicU64::new(0),
@@ -556,7 +437,7 @@ fn main() {
             setup(app)
         })
         .on_window_event(|w, e| match (e, w.label()) {
-            // 캐비넷은 Alt+F4로 닫혀도 숨기기만 한다 (종료는 메뉴에서)
+            // 캐비넷은 Alt+F4로 닫혀도 숨기기만 한다 (종료는 메뉴의 Exit, 다시 보이기는 exe 재실행)
             (WindowEvent::CloseRequested { api, .. }, "main") => {
                 api.prevent_close();
                 let _ = w.hide();
@@ -566,8 +447,8 @@ fn main() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
-            app_ready, get_config, is_configured, save_config, get_connection, send_text, send_file,
-            open_chat, open_settings, show_menu, layout, move_dock
+            app_ready, get_config, save_target, delete_target, set_prefs, quit, send_text, send_file, open_chat,
+            layout, move_dock
         ])
         .run(tauri::generate_context!())
         .expect("wormhole 실행 실패");
@@ -584,9 +465,9 @@ mod tests {
         let p = dir.join("config.json");
         std::fs::write(&p, "\u{feff}{\"bot_token\":\"1:a\",\"chat_id\":\"2\"}").unwrap();
         let (c, migrated) = load_config(&p);
-        assert!(c.is_configured() && migrated, "BOM이 있어도 읽히고 v2는 옮겨야 한다");
+        assert!(c.targets.len() == 1 && migrated, "BOM이 있어도 읽히고 v2는 옮겨야 한다");
         std::fs::write(&p, "{broken").unwrap();
-        assert!(!load_config(&p).0.is_configured());
+        assert!(load_config(&p).0.targets.is_empty());
         assert!(!p.exists() && dir.join("config.broken.json").exists(), "깨진 파일은 보존해야 한다");
         std::fs::remove_dir_all(&dir).unwrap();
     }
