@@ -27,7 +27,11 @@ impl Default for Settings {
 pub struct Config {
     pub bot_token: String,
     pub chat_id: String,
+    pub autostart: bool,
     pub settings: Settings,
+    /// 위젯 위치(논리 좌표). 프론트엔드는 다루지 않는다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<[f64; 2]>,
 }
 
 impl Config {
@@ -72,12 +76,43 @@ pub fn method_for(name: &str, len: usize) -> (&'static str, &'static str) {
     }
 }
 
-/// 오류 메시지에서 URL(봇 토큰 포함)을 제거한다.
-fn net_err(e: reqwest::Error) -> String {
-    format!("네트워크 오류: {}", e.without_url())
+/// 네트워크 실패(저장은 허용)와 텔레그램의 거절(저장 차단)을 구분한다.
+#[derive(Debug)]
+pub enum TgError {
+    Net(String),
+    Api(String),
 }
 
-async fn call(client: &Client, token: &str, method: &str, form: Option<Form>) -> Result<Value, String> {
+impl From<TgError> for String {
+    fn from(e: TgError) -> String {
+        match e {
+            TgError::Net(m) | TgError::Api(m) => m,
+        }
+    }
+}
+
+/// 오류 메시지에서 URL(봇 토큰 포함)을 제거한다.
+fn net_err(e: reqwest::Error) -> TgError {
+    TgError::Net(format!("텔레그램에 연결할 수 없습니다. 인터넷 연결을 확인하세요. ({})", e.without_url()))
+}
+
+/// 텔레그램 description을 사용자가 할 일이 보이는 문장으로 바꾼다.
+fn friendly(desc: &str) -> String {
+    let d = desc.to_ascii_lowercase();
+    if d.contains("unauthorized") || (d.contains("not found") && !d.contains("chat")) {
+        "봇 토큰이 거부되었습니다. BotFather에서 받은 토큰을 확인하세요.".into()
+    } else if d.contains("chat not found") {
+        "대화방을 찾을 수 없습니다. Chat ID를 확인하고, 봇에게 먼저 /start를 보내세요.".into()
+    } else if d.contains("blocked") {
+        "봇이 차단되어 있습니다. 텔레그램에서 봇 차단을 해제하세요.".into()
+    } else if d.contains("too large") {
+        "파일이 너무 커서 텔레그램이 거부했습니다.".into()
+    } else {
+        format!("텔레그램 오류: {desc}")
+    }
+}
+
+async fn call(client: &Client, token: &str, method: &str, form: Option<Form>) -> Result<Value, TgError> {
     let url = format!("https://api.telegram.org/bot{token}/{method}");
     let req = match form {
         Some(f) => client.post(url).multipart(f),
@@ -87,13 +122,30 @@ async fn call(client: &Client, token: &str, method: &str, form: Option<Form>) ->
     if v["ok"] == true {
         Ok(v["result"].clone())
     } else {
-        Err(v["description"].as_str().unwrap_or("알 수 없는 텔레그램 오류").to_string())
+        Err(TgError::Api(friendly(v["description"].as_str().unwrap_or("unknown"))))
     }
 }
 
-pub async fn get_username(client: &Client, token: &str) -> Result<String, String> {
+pub async fn get_username(client: &Client, token: &str) -> Result<String, TgError> {
     let me = call(client, token, "getMe", None).await?;
-    me["username"].as_str().map(str::to_string).ok_or_else(|| "봇 username이 없습니다.".into())
+    me["username"].as_str().map(str::to_string).ok_or_else(|| TgError::Api("봇 username이 없습니다.".into()))
+}
+
+/// 대화방 표시 이름: 그룹은 title, 개인 대화는 이름(없으면 @username).
+pub async fn get_chat_title(client: &Client, token: &str, chat_id: &str) -> Result<String, TgError> {
+    let form = Form::new().text("chat_id", chat_id.to_string());
+    let c = call(client, token, "getChat", Some(form)).await?;
+    let name = [&c["first_name"], &c["last_name"]]
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    Ok(c["title"]
+        .as_str()
+        .map(str::to_string)
+        .or((!name.is_empty()).then_some(name))
+        .or(c["username"].as_str().map(|u| format!("@{u}")))
+        .unwrap_or_else(|| chat_id.to_string()))
 }
 
 pub async fn send_text(client: &Client, cfg: &Config, text: String) -> Result<(), String> {
@@ -102,7 +154,7 @@ pub async fn send_text(client: &Client, cfg: &Config, text: String) -> Result<()
         return send_file(client, cfg, "text.txt", Bytes::from(text), |_, _| {}).await;
     }
     let form = Form::new().text("chat_id", cfg.chat_id.clone()).text("text", text);
-    call(client, &cfg.bot_token, "sendMessage", Some(form)).await.map(drop)
+    Ok(call(client, &cfg.bot_token, "sendMessage", Some(form)).await.map(drop)?)
 }
 
 /// 파일 전송. `progress(sent, total)`은 청크(64KB)를 내보낼 때마다 호출된다.
@@ -145,7 +197,7 @@ async fn upload(
     let body = Body::wrap_stream(futures_util::stream::iter(chunks));
     let part = Part::stream_with_length(body, total as u64).file_name(name.to_string());
     let form = Form::new().text("chat_id", cfg.chat_id.clone()).part(field, part);
-    call(client, &cfg.bot_token, method, Some(form)).await.map(drop)
+    Ok(call(client, &cfg.bot_token, method, Some(form)).await.map(drop)?)
 }
 
 #[cfg(test)]
@@ -167,6 +219,7 @@ mod tests {
             bot_token: " 123:AB_c-9 ".into(),
             chat_id: "-100123".into(),
             settings: Settings { image_opacity: 5.0, rotation_speed: -1.0 },
+            ..Default::default()
         };
         assert!(c.validate().is_ok());
         assert_eq!(c.bot_token, "123:AB_c-9");
@@ -175,6 +228,10 @@ mod tests {
             let mut c = Config { bot_token: t.into(), chat_id: id.into(), ..Default::default() };
             assert!(c.validate().is_err(), "{t} {id}");
         }
+        assert!(friendly("Unauthorized").contains("토큰"));
+        assert!(friendly("Bad Request: chat not found").contains("/start"));
+        assert!(friendly("Not Found").contains("토큰"));
+        assert!(friendly("Bad Request: weird").starts_with("텔레그램 오류"));
         // 빈 설정 파일 / 일부 필드만 있는 파일도 읽힌다
         let c: Config = serde_json::from_str(r#"{"bot_token":"1:a"}"#).unwrap();
         assert!(!c.is_configured());

@@ -101,3 +101,71 @@ invoke('open_settings'): void                   // 설정창 열기 또는 포�
 - HTTP: reqwest(rustls), 연결 타임아웃 10초, 전체 타임아웃 5분.
 - 봇 username: 시작할 때와 저장할 때 백그라운드로 `getMe`를 호출해 캐시한다. `open_chat` 시점에 캐시가 없으면 그때 조회한다.
 - 오류 메시지는 텔레그램 `description`을 그대로 전달한다.
+
+---
+
+## 8. v2: 기존 봇방 연결 + UX 동작 설계
+
+저장소 루트(`files/`)에 `ui/`(Codex)와 `src-tauri/`(Claude)가 있다. 이 절은 5~7절보다 우선한다.
+
+### 8.1 원칙
+
+1. **한 동작에 한 결과, 즉시 피드백.** 모든 입력은 100ms 안에 위젯에 반응이 보인다.
+2. **실수해도 안전.** 잘못 놓은 항목(폴더, 50MB 초과)은 업로드 전에 거절하고, 실패한 전송은 클릭 한 번으로 재시도한다.
+3. **방해하지 않는다.** 포커스를 뺏지 않고, 성공 연출은 짧게, OS 알림은 쓰지 않는다.
+4. **상태는 위젯이 말한다.** 미설정, 전송 중, 실패 대기 같은 상태가 위젯만 봐도 구분된다.
+
+### 8.2 입력 → 동작
+
+| 입력 | 동작 |
+|---|---|
+| 파일/텍스트 드롭 | 바로 전송. 여러 개는 큐로 순차 전송하고 `2/5 · 37%`처럼 표시. 전송 중에 또 드롭하면 큐 뒤에 추가 |
+| **Ctrl+V** (위젯에 포커스가 있을 때) | 클립보드의 이미지/파일/텍스트를 전송. 캡처한 스크린샷은 `screenshot-YYYYMMDD-HHmmss.png`라는 이름으로 사진 전송 |
+| 좌클릭 드래그 | 창 이동. 위치는 Rust가 기억해서 다시 켜도 같은 자리 (화면 밖이면 기본 위치) |
+| 단일 클릭 | 실패 대기 항목이 있으면 **재시도**, 없으면 아무 일도 하지 않음 (드래그·더블클릭과 구분: 움직임 < 4px, 두 번째 클릭이 300ms 안에 없을 때) |
+| 더블클릭 | **기존 봇 대화방 열기.** Telegram Desktop이 있으면 `tg://resolve?domain=<bot>`, 없으면 `web.telegram.org` |
+| 우클릭 | 네이티브 컨텍스트 메뉴: 대화방 열기 / 설정 / 숨기기 / 종료 (`invoke('show_menu')`) |
+| 호버 | 살짝 밝아지고, 600ms 뒤 한 줄 힌트: `놓아서 전송 · 더블클릭 대화방` (상태 메시지가 있으면 그것을 우선) |
+| exe 다시 실행 | 새 인스턴스를 띄우지 않는다. 기존 위젯을 보이게 하고 `summon` 연출 |
+
+### 8.3 상태와 피드백
+
+| 상태 | 조건 | 보이는 것 |
+|---|---|---|
+| unconfigured | 토큰/채팅 미설정 | 채도가 낮은 웜홀 + `설정 필요`. 드롭이나 Ctrl+V를 하면 전송 대신 설정창을 열고 `먼저 설정을 마쳐 주세요` |
+| idle | 기본 | 기존 연출 |
+| drag-over | 드래그 진입 | 가속 + 흡입 |
+| sending | 큐 진행 중 | 진행률 링 + `n/m · p%` |
+| success | 큐가 오류 없이 끝남 | 섬광 + `✓ 3개 전송` 1.4초 |
+| failed | 큐가 끝났고 실패 항목이 있음 | 붉은 일렁임 + 메시지 6초, 이후에는 **작은 붉은 배지(실패 개수)가 남는다.** 클릭하면 재시도하고, 재시도에 성공하면 배지가 사라진다 |
+| summon | 재실행 시 | 짧게 커졌다 돌아오는 펄스 |
+
+- 폴더를 드롭하면(크기 0이고 `type`이 빈 항목이며 읽기 실패) 그 항목만 `폴더는 보낼 수 없어요`로 실패 처리하고, 나머지는 보낸다.
+- 오류 메시지는 백엔드가 사람이 읽을 수 있는 한국어로 준다. 프론트엔드는 그대로 표시한다.
+
+### 8.4 설정창
+
+- 열면 **연결 카드**를 보여 준다: `invoke('get_connection')` → `@bot_name ↔ 채팅 이름` (조회 중 / 연결됨 / 오류 3상태).
+- **Windows 시작 시 자동 실행** 토글 (`Config.autostart`).
+- 저장하면 Rust가 텔레그램으로 연결을 확인한다.
+  - 텔레그램이 거절하면(잘못된 토큰, 대화 없음) 저장하지 않고 reject 메시지를 해당 필드 근처에 표시한다.
+  - 네트워크 오류면 저장은 하고 `warning`을 표시한다.
+  - 성공하면 연결 카드를 갱신해 0.8초 보여 준 뒤 창을 닫는다.
+
+### 8.5 IPC 변경 사항
+
+```ts
+type Config = { bot_token: string; chat_id: string; autostart: boolean; settings: Settings };
+type Connection = { bot_username: string; chat_title: string };
+type SaveResult = { connection: Connection | null; warning: string | null };
+
+invoke('save_config', { config }): SaveResult   // 변경: 연결 확인 포함. 텔레그램 거절이나 형식 오류는 reject(string)
+invoke('get_connection'): Connection            // 신규. 미설정이나 오류는 reject(string)
+invoke('show_menu'): void                       // 신규. 커서 위치에 네이티브 메뉴
+invoke('is_configured'): boolean                // 신규. 위젯의 unconfigured 상태용 (settings-changed 이후에도 다시 호출)
+```
+
+| 이벤트 | 방향 | payload | 의미 |
+|---|---|---|---|
+| `summon` | Rust → main | 없음 | exe 재실행 또는 트레이에서 보이기 |
+| `settings-changed` | Rust → 모든 창 | `Settings` | (기존과 같음) 저장 완료. main은 이때 `is_configured`를 다시 확인 |

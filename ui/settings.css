@@ -6,7 +6,7 @@ body {
   background:linear-gradient(135deg,#191931f7,#0c0c1bfa 68%,#19162afc);
   border:1px solid #494568; border-radius:21px;
 }
-header { position:relative; height:102px; padding:22px 27px; isolation:isolate }
+header { position:relative; height:79px; padding:14px 27px; isolation:isolate }
 header::before, header::after {
   content:""; position:absolute; inset:0 0 -25px; z-index:-1;
   mask-image:linear-gradient(black 44%,transparent);
@@ -22,7 +22,7 @@ header::after {
 .brand { display:flex; align-items:center; gap:10px; font:bold 11px "Segoe UI"; letter-spacing:2.6px; color:#cecaff }
 i { position:relative; width:16px; height:16px; border:2px solid #c2abff; border-radius:50%; box-shadow:0 0 10px #955dff }
 i::after { content:""; position:absolute; inset:2px -6px; border:1px solid #89edff; border-radius:100%; transform:rotate(-32deg) }
-h1 { margin:10px 0; font-size:27px; line-height:36px }
+h1 { margin:4px 0; font-size:25px; line-height:32px }
 button, input { font:inherit; color:inherit; border-radius:10px; border:1px solid #ffffff24 }
 button { cursor:pointer; display:grid; place-items:center; background:#ffffff0a }
 button:hover { background-color:#ffffff1c }
@@ -31,13 +31,28 @@ button:disabled { cursor:default; opacity:.6 }
 svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
 #close { position:absolute; top:13px; right:13px; width:32px; height:32px; background:#080a20aa }
 #close:hover { background:#9f3052 }
-fieldset { margin:0; padding:0 27px; border:0 }
-h2 { display:flex; align-items:center; gap:8px; font-size:15px; margin:0 0 15px }
+fieldset { min-width:0; margin:0; padding:0 27px; border:0 }
+#connection {
+  --accent:#bfadff;
+  height:53px; padding:5px 13px; border-radius:12px;
+  border:1px solid #ab98ff40; background:#8872ff12;
+  font-size:13px; color:#e7e7ff;
+}
+#connection[data-status=connected] { --accent:#70edd0 }
+#connection[data-status=error] { --accent:#ff9fad }
+#connection[data-status=warning] { --accent:#ffd488 }
+#status { color:var(--accent); font-size:12px }
+#status::before {
+  content:""; display:inline-block; width:6px; height:6px; margin:0 7px 2px 0;
+  border-radius:50%; background:currentColor; box-shadow:0 0 8px currentColor;
+}
+#detail { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; user-select:text }
+h2 { display:flex; align-items:center; gap:8px; font-size:15px; margin:0 0 9px; border-top:1px solid #ffffff18; padding-top:12px }
 h2 svg { color:#afa0ff }
 h2 + label { margin-top:0 }
-label { display:flex; justify-content:space-between; color:#d3d3e9; font-size:13px; margin:12px 0 5px }
+label { display:flex; justify-content:space-between; color:#d3d3e9; font-size:13px; margin:9px 0 4px }
 .secret { position:relative }
-input { width:100%; height:39px; padding:0 12px; background:#080819a6; user-select:text }
+input { width:100%; height:36px; padding:0 12px; background:#080819a6; user-select:text }
 input::placeholder { color:#87869f; font-size:13px }
 input::-ms-reveal { display:none }
 #token { padding-right:45px }
@@ -45,7 +60,17 @@ input::-ms-reveal { display:none }
 #reveal:hover { color:white }
 [aria-pressed=false] .slash { display:none }
 :focus-visible { outline:2px solid #9c8fff; outline-offset:2px }
-h2:nth-of-type(2) { border-top:1px solid #ffffff18; padding-top:18px; margin:22px 0 13px }
+.startup { align-items:center; margin:14px 0 17px; height:25px; cursor:pointer }
+#autostart {
+  appearance:none; width:38px; height:22px; margin:0; padding:2px; cursor:pointer;
+  background:#403e57; border-radius:12px;
+}
+#autostart::after {
+  content:""; display:block; width:16px; height:16px; border-radius:50%;
+  background:white; transition:transform .15s;
+}
+#autostart:checked { background:#7856f5 }
+#autostart:checked::after { transform:translateX(16px) }
 output { color:#bfb4ff; font-weight:600; font-variant-numeric:tabular-nums }
 input[type=range] {
   display:block; appearance:none; padding:0; height:18px; margin:0; border:none; cursor:pointer;
@@ -55,7 +80,8 @@ input::-webkit-slider-thumb {
   appearance:none; width:14px; height:14px; border-radius:50%;
   background:white; box-shadow:0 0 0 3px #9596ff44,0 0 11px #808bff99;
 }
-#message { margin-top:5px; height:36px; overflow:auto; color:#ffa9ba; font-size:12px; line-height:17px; overflow-wrap:anywhere; user-select:text }
+#message { padding-top:2px; height:36px; overflow:auto; color:#ffa9ba; font-size:12px; line-height:17px; overflow-wrap:anywhere; user-select:text }
+#connection[data-status=warning] ~ #message { color:#ffd488 }
 footer { display:flex; gap:10px }
 footer button { height:42px; flex:1; font-weight:600 }
 #save { flex:2; background:linear-gradient(108deg,#7951ef,#5659df); box-shadow:0 5px 19px #5c36ff35 }

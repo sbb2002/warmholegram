@@ -15,7 +15,10 @@
   </header>
   <form autocomplete="off">
     <fieldset disabled>
-      <h2><svg viewBox="0 0 24 24"><path d="M21 3 3 10l7 3 8-7-6 9 6 5Z"/></svg>텔레그램 연결</h2>
+      <section id="connection" role="status" data-status="loading">
+        <strong id="status">텔레그램 연결 확인 중…</strong>
+        <div id="detail"></div>
+      </section>
       <label for="token">봇 토큰</label>
       <div class="secret">
         <input id="token" type="password" spellcheck="false" placeholder="BotFather에서 받은 토큰" autocomplete="off">
@@ -23,12 +26,15 @@
       </div>
       <label for="chat">채팅 ID</label>
       <input id="chat" type="text" spellcheck="false" placeholder="예: -1001234567890">
+      <div id="message" role="alert"></div>
       <h2><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><ellipse cx="12" cy="12" rx="11" ry="3.2" transform="rotate(-30 12 12)"/></svg>웜홀 모양</h2>
       <label for="opacity">이미지 불투명도 <output id="percent" for="opacity"></output></label>
       <input type="range" id="opacity" min="0.1" max="1" step="0.01" value="0.95">
       <label for="speed">회전 속도 <output id="rate" for="speed"></output></label>
       <input type="range" id="speed" min="0" max="20" step="0.1" value="2">
-      <div id="message" role="alert"></div>
+      <label class="startup">Windows 시작 시 자동 실행
+        <input id="autostart" type="checkbox" role="switch">
+      </label>
       <footer>
         <button type="button" id="cancel">취소</button>
         <button type="submit" id="save">저장</button>

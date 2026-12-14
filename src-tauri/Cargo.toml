@@ -13,6 +13,8 @@ serde_json = "1"
 reqwest = { version = "0.13", features = ["multipart", "stream", "json"] }
 futures-util = "0.3"
 bytes = "1"
+tauri-plugin-single-instance = "2"
+winreg = "0.56"
 
 [features]
 # ui/를 항상 바이너리에 내장 (dev 서버 없음)

@@ -5,7 +5,17 @@ html, body {
   user-select: none;
   cursor: grab;
 }
+body { width:220px; height:220px }
 body:active { cursor: grabbing }
+body:hover canvas { filter:brightness(1.13) }
+[data-state="unconfigured"] canvas { filter:saturate(.25) }
+#badge {
+  position:absolute; top:40px; left:155px; min-width:14px; padding:0 5px;
+  border-radius:14px; border:2px solid #ffd1dc; background:#c31544;
+  box-shadow:0 2px 12px #5c001aab; color:white; text-align:center;
+  font:700 13px/24px "Segoe UI",sans-serif; pointer-events:none;
+}
+#badge:empty { display:none }
 canvas { display: block; width: 220px; height: 220px }
 output {
   position: absolute;
@@ -30,5 +40,6 @@ output {
   overflow: hidden;
 }
 output:empty { display: none }
-[data-state="error"] output { border-color: #ff818f; background: #320817f2 }
+[data-state="idle"] output { max-width:184px; font-size:12px; white-space:nowrap }
+[data-state="failed"] output { border-color: #ff818f; background: #320817f2 }
 [data-state="success"] output { border-color: #79ffed }

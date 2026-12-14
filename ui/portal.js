@@ -140,7 +140,7 @@ function createPortal(canvas) {
         ring(ctx, 87, '#81fffa', 3.5, progress === null ? time*5 : -tau/4,
           progress === null ? 1.5 : progress*tau);
       }
-    } else if (state === 'error') {
+    } else if (state === 'failed') {
       ctx.globalAlpha = .74 + .24*Math.sin(age*10);
       wash(ctx, 108, [[0,'#ff174455'], [.68,'#ff123fef'], [1,'#ff123f00']]);
       ring(ctx, 75, '#ffc2ca', 2);
