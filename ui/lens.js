@@ -10,7 +10,10 @@ void main() {
 const lensFragment = `
 precision highp float;
 varying vec2 uv;
-uniform float time;
+uniform float time;   // disk phase: JS speeds it up or slows it down
+uniform float clock;  // wall time for pulses and ripples
+uniform float energy; // 0 idle .. 1 uploading
+uniform float fault;  // 0 ok .. 1 failed
 uniform vec3 tint;
 
 float glow(float x, float width) {
@@ -34,13 +37,17 @@ vec3 plasma(float r, float angle, float los) {
 void main() {
   vec2 p = uv * vec2(9.2,6.9);
   p = mat2(.978,-.208,.208,.978)*p;
+  // Failure: a soft gravitational-wave ripple shakes spacetime outward.
+  p *= 1. + fault*.045*sin(3.2*length(p) - clock*9.)*exp(-.12*length(p));
   float r = length(p);
   float mu = clamp(-p.x/max(r,.01),-1.,1.);
   float angle = atan(p.y,p.x+.0001);
-  const float shadow = 2.598;
+  // Idle: the horizon breathes slowly.
+  float breath = sin(clock*1.15);
+  float shadow = 2.598*(1. + .014*breath - .03*energy);
   vec3 sky = vec3(.025,.019,.075);
-  vec3 halo = mix(tint,vec3(.54,.36,1.),.36);
-  vec3 color = sky + halo * (.28*glow(r-3.5,1.75)+.07*glow(r,6.));
+  vec3 halo = mix(mix(tint,vec3(.54,.36,1.),.36),vec3(1.,.42,.52),fault*.75);
+  vec3 color = sky + halo * (.28*glow(r-3.5,1.75)+.07*glow(r,6.)) * (1. + .16*breath + .5*energy);
   // Inclination 75 degrees. Obscure the rear direct image behind the shadow.
   float depth = p.y / .259;
   float d = length(vec2(p.x,depth));
@@ -59,14 +66,19 @@ void main() {
   float arc = glow(lensed,w) + .32*glow(lensed,w*2.1);
   color += plasma(4.7+1.45*lensed,angle,mu)*arc*mix(.55,1.34,above);
   color = mix(vec3(.032,.016,.084)+halo*.034*glow(r-shadow,.6),color,outside);
+  // Uploading: matter spirals inward along log-spiral streaks.
+  float spiral = pow(max(0.,sin(2.*angle + 5.5*log(max(r,.1)) + clock*7.)),6.);
+  color += (halo+.25)*spiral*energy*outside*glow(r-4.6,1.9)*.85;
   float photon = glow(r-shadow,.055)+.28*glow(r-shadow,.22);
-  color += mix(halo,vec3(1.,.90,.76),.7)*photon*(1.2+.46*mu);
+  float flicker = 1. + fault*.7*sin(clock*21.)*sin(clock*5.3);
+  color += mix(halo,vec3(1.,.90,.76),.7)*photon*(1.2+.46*mu)*(1.+.6*energy)*flicker;
   // Light from the near half crosses in front of the silhouette.
   float warp = p.y + .94 - .011*p.x*p.x;
   float extent = 1.-smoothstep(4.2,8.,abs(p.x));
   color += direct*nearSide*1.45;
   color += (halo+.32)*extent*(.48*glow(warp,.36)+.16*glow(warp,1.18));
   color += vec3(1.,.79,.59)*glow(warp,.073)*extent*(1.+.43*mu);
+  color *= 1. - .3*fault;
   color = 1.-exp(-color*1.24);
   float alpha = 1.-smoothstep(.74,1.,length(uv));
   gl_FragColor = vec4(color,alpha);
@@ -92,11 +104,15 @@ function shaderRenderer(canvas) {
   const vertex = gl.getAttribLocation(program,'vertex');
   gl.vertexAttribPointer(vertex,2,gl.FLOAT,false,0,0);
   gl.enableVertexAttribArray(vertex);
-  const time = gl.getUniformLocation(program,'time'), tint = gl.getUniformLocation(program,'tint');
-  return (seconds,color) => {
+  const u = name => gl.getUniformLocation(program,name);
+  const time = u('time'), clock = u('clock'), energy = u('energy'), fault = u('fault'), tint = u('tint');
+  return (phase,color,now,e,f) => {
     const n = parseInt(color.slice(1),16);
     gl.uniform3f(tint,(n>>16)/255,((n>>8)&255)/255,(n&255)/255);
-    gl.uniform1f(time,seconds);
+    gl.uniform1f(time,phase);
+    gl.uniform1f(clock,now);
+    gl.uniform1f(energy,e);
+    gl.uniform1f(fault,f);
     gl.drawArrays(gl.TRIANGLES,0,3);
   };
 }
@@ -115,13 +131,14 @@ function canvasRenderer(canvas) {
     c.lineWidth = width;
     c.stroke();
   }
-  return (seconds,color) => {
+  return (seconds,color,now,energy,fault) => {
     c.clearRect(-120,-110,240,220);
+    if (fault > .5) color = '#ff7a8a';
     const g = c.createLinearGradient(-72,0,72,0);
     g.addColorStop(0,'#97efff'); g.addColorStop(.36,color);
     g.addColorStop(.69,'#ffbb96'); g.addColorStop(1,'#ad487c');
     c.shadowColor = color;
-    c.shadowBlur = 18;
+    c.shadowBlur = 18 + 14*energy + 4*Math.sin(now*1.15);
     arc(43,37,Math.PI,2*Math.PI,g,11);
     arc(34,31,0,Math.PI,g,5);
     arc(67,17,Math.PI,2*Math.PI,g,9);
@@ -138,7 +155,9 @@ function canvasRenderer(canvas) {
 }
 
 function createLens() {
-  let canvas, draw, host, color, frame, last = -Infinity;
+  // State eases in; the disk phase integrates speed so it never jumps.
+  const goals = {idle:[0,0], sending:[1,0], failed:[0,1]};
+  let canvas, draw, host, color, frame, last = -Infinity, mode = 'idle', energy = 0, fault = 0, phase = 0;
   function surface() {
     const node = document.createElement('canvas');
     node.width = 384;
@@ -149,7 +168,11 @@ function createLens() {
     frame = null;
     if (!host || document.hidden) return;
     if (now-last >= 32) {
-      draw(now/1000,color);
+      const dt = Math.min(.1,(now-last)/1000), k = 1-Math.exp(-dt*3.5), [e,f] = goals[mode] || goals.idle;
+      energy += (e-energy)*k;
+      fault += (f-fault)*k;
+      phase += dt*(1 + 2.4*energy - .65*fault);
+      draw(phase,color,now/1000,energy,fault);
       last = now;
     }
     frame = requestAnimationFrame(tick);
@@ -159,7 +182,8 @@ function createLens() {
     frame = host && !document.hidden ? requestAnimationFrame(tick) : null;
   }
   document.addEventListener('visibilitychange',schedule);
-  return (next,tint) => {
+  return (next,tint,state) => {
+    mode = state;
     if (next === host && tint === color) return;
     host = next;
     color = tint;

@@ -79,11 +79,13 @@
     } else if (failed.length && !over) text = '배지를 눌러 다시 보내기';
     if (tab.output.textContent !== text) tab.output.textContent = text;
     tab.output.title = notice ? text : '';
+    tab.state = state;
+    if (tab === opened) lens(tab.hole, tab.color, state);
   }
   function render() {
     layout();
     tabs.forEach(paint);
-    lens(opened?.hole, opened?.color);
+    lens(opened?.hole, opened?.color, opened?.state);
   }
   function apply(next, initial = false, focusId = null) {
     config = next;
