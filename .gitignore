@@ -3,3 +3,6 @@ __pycache__/
 .venv/
 *.py[cd]
 config.json
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/

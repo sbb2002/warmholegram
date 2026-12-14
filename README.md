@@ -10,21 +10,17 @@
 
 ## 1. Overview (기능 요약)
 * **Drag & Drop 전송:** 어떤 파일이든 웜홀 위젯으로 드래그하면 즉시 내 텔레그램으로 전송됩니다.
-* **Auto Environment:** Python만 설치되어 있다면 `run.bat` 또는 `run.sh` 파일 더블클릭 한 번으로 가상환경 구축부터 실행까지 자동으로 완료됩니다.
+* **Fast Start:** Rust + Tauri로 만든 7.5MB 단일 실행 파일입니다. Python 설치 없이 1초 안에 켜집니다.
 * **Customizing:** 설정창을 통해 위젯의 투명도와 기본 회전 속도를 자유롭게 조절할 수 있습니다.
 
 ---
 
 ## 2. Installation (설치 및 실행)
 
-> **참고:** 본 프로그램은 GUI 기반 위젯이므로 터미널만 있는(Headless) 환경에서는 실행할 수 없습니다.
+> **참고:** Windows 10/11 전용입니다 (WebView2 런타임 사용, Windows 11에는 기본 설치되어 있음).
 
-### 1) Python 환경설치
-이 프로그램은 `python=3.11`에서 제작되었습니다. \
-다른 버전에서도 구동 가능하나 호환성을 고려하여 이 버전으로 설치하여 주세요.
-
-* **Download Python 3.11.14:** ```https://www.python.org/downloads/```
-* **Note:** 설치 시 **"Add Python to PATH"** 를 반드시 체크하세요!
+### 1) 빌드 도구 설치
+* **Rust:** https://rustup.rs 에서 설치합니다.
 
 ### 2) Telegram 봇 개설
 프로그램을 사용하기 위해 전송 통로가 될 봇을 준비해야 합니다.
@@ -50,27 +46,27 @@
 
 5. 발급받은 **Bot Token**과 **Chat ID**를 잘 메모해두세요!
 
-### 3) 운영체제별 실행 방법
-
-* **Windows 🪟**
-  - 프로젝트 폴더 내의 `run.bat` 파일을 더블 클릭합니다.
-* **Linux / macOS 🍎🐧**
-  - 터미널을 열고 `./run.sh`를 실행합니다.
-  - (권한 에러 발생 시: `chmod +x run.sh` 명령어를 먼저 입력하세요.)
+### 3) 빌드 및 실행
+```bash
+cd src-tauri
+cargo build --release
+```
+* 빌드가 끝나면 `src-tauri/target/release/wormhole.exe`를 실행합니다.
+* 설정은 `%APPDATA%\dev.local.wormhole\config.json`에 저장됩니다.
 
 ---
 
 ## 3. How to use? (사용 방법)
 
 ### 1) Bot Token과 Chat ID 입력
-* 잠시 기다리면 웜홀이 열립니다. 시스템 트레이에서 **설정**에 들어가세요.
+* 처음 실행하면 설정창이 자동으로 열립니다. 이후에는 웜홀을 **우클릭**하거나 시스템 트레이에서 **설정**에 들어가세요.
 * 아까 메모한 **Bot Token**, **Chat ID**를 여기 적고 **저장**을 눌러주세요.
 
 ![image](docs/pictures/setup_wormhole.png)
 
 ### 2) 파일 및 텍스트 전송
 * 전송할 파일이나 이미지를 마우스로 끌어서 화면의 **보라색 테두리 웜홀 위젯** 위에 놓으세요.
-* 전송 중에는 웜홀이 가속되며, 전송 완료 시 시스템 트레이 알림이 표시됩니다.
+* 전송 중에는 웜홀에 진행률이 표시되고, 완료·실패 결과도 웜홀 안에 표시됩니다.
 
 ![image](docs/pictures/running.gif)
 
@@ -102,8 +98,8 @@
 * 누구나 자유롭게 수정 및 재배포가 가능합니다.
 
 ## 6. Credits
-- `src/assets/andromeda.jpg`
+- `ui/assets/andromeda.jpg`
 
-![image](src/assets/andromeda.jpg) \
+![image](ui/assets/andromeda.jpg) \
 Captured by **NASA/JPL-Caltech/Univ. of Ariz. (Spitzer Space Telescope)** \
 (https://images.nasa.gov/details/PIA07828)

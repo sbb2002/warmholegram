@@ -1,0 +1,62 @@
+﻿* { box-sizing:border-box }
+html, body { margin:0; background:transparent }
+body {
+  width:420px; height:560px; overflow:hidden; user-select:none;
+  color:#f5f6ff; font:14px/20px "Segoe UI","Malgun Gothic",sans-serif;
+  background:linear-gradient(135deg,#191931f7,#0c0c1bfa 68%,#19162afc);
+  border:1px solid #494568; border-radius:21px;
+}
+header { position:relative; height:102px; padding:22px 27px; isolation:isolate }
+header::before, header::after {
+  content:""; position:absolute; inset:0 0 -25px; z-index:-1;
+  mask-image:linear-gradient(black 44%,transparent);
+}
+header::before {
+  background:url("assets/andromeda.jpg") right 45% / 320px auto no-repeat;
+  filter:saturate(1.4);
+}
+header::after {
+  background:linear-gradient(90deg,#191931 20%,#19193100 78%,#10102488),
+    linear-gradient(135deg,#6229ff66,#3771e644);
+}
+.brand { display:flex; align-items:center; gap:10px; font:bold 11px "Segoe UI"; letter-spacing:2.6px; color:#cecaff }
+i { position:relative; width:16px; height:16px; border:2px solid #c2abff; border-radius:50%; box-shadow:0 0 10px #955dff }
+i::after { content:""; position:absolute; inset:2px -6px; border:1px solid #89edff; border-radius:100%; transform:rotate(-32deg) }
+h1 { margin:10px 0; font-size:27px; line-height:36px }
+button, input { font:inherit; color:inherit; border-radius:10px; border:1px solid #ffffff24 }
+button { cursor:pointer; display:grid; place-items:center; background:#ffffff0a }
+button:hover { background-color:#ffffff1c }
+button:active { transform:translateY(1px) }
+button:disabled { cursor:default; opacity:.6 }
+svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
+#close { position:absolute; top:13px; right:13px; width:32px; height:32px; background:#080a20aa }
+#close:hover { background:#9f3052 }
+fieldset { margin:0; padding:0 27px; border:0 }
+h2 { display:flex; align-items:center; gap:8px; font-size:15px; margin:0 0 15px }
+h2 svg { color:#afa0ff }
+h2 + label { margin-top:0 }
+label { display:flex; justify-content:space-between; color:#d3d3e9; font-size:13px; margin:12px 0 5px }
+.secret { position:relative }
+input { width:100%; height:39px; padding:0 12px; background:#080819a6; user-select:text }
+input::placeholder { color:#87869f; font-size:13px }
+input::-ms-reveal { display:none }
+#token { padding-right:45px }
+#reveal { position:absolute; right:3px; top:3px; width:34px; height:33px; color:#bcbcd9; border:0; background-color:transparent }
+#reveal:hover { color:white }
+[aria-pressed=false] .slash { display:none }
+:focus-visible { outline:2px solid #9c8fff; outline-offset:2px }
+h2:nth-of-type(2) { border-top:1px solid #ffffff18; padding-top:18px; margin:22px 0 13px }
+output { color:#bfb4ff; font-weight:600; font-variant-numeric:tabular-nums }
+input[type=range] {
+  display:block; appearance:none; padding:0; height:18px; margin:0; border:none; cursor:pointer;
+  background:linear-gradient(90deg,#8564ff,#82dfff var(--fill),#39374f var(--fill)) center/100% 4px no-repeat;
+}
+input::-webkit-slider-thumb {
+  appearance:none; width:14px; height:14px; border-radius:50%;
+  background:white; box-shadow:0 0 0 3px #9596ff44,0 0 11px #808bff99;
+}
+#message { margin-top:5px; height:36px; overflow:auto; color:#ffa9ba; font-size:12px; line-height:17px; overflow-wrap:anywhere; user-select:text }
+footer { display:flex; gap:10px }
+footer button { height:42px; flex:1; font-weight:600 }
+#save { flex:2; background:linear-gradient(108deg,#7951ef,#5659df); box-shadow:0 5px 19px #5c36ff35 }
+#save:hover { filter:brightness(1.15) }

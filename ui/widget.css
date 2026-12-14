@@ -1,0 +1,34 @@
+html, body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  cursor: grab;
+}
+body:active { cursor: grabbing }
+canvas { display: block; width: 220px; height: 220px }
+output {
+  position: absolute;
+  left: 110px;
+  top: 110px;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: 158px;
+  padding: 6px 12px;
+  border: 1px solid #acdcff99;
+  border-radius: 16px;
+  background: #090a28e8;
+  color: #f4faff;
+  text-align: center;
+  font: 600 13px/18px "Segoe UI", "Malgun Gothic", sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+  overflow: hidden;
+}
+output:empty { display: none }
+[data-state="error"] output { border-color: #ff818f; background: #320817f2 }
+[data-state="success"] output { border-color: #79ffed }
